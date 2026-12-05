@@ -50,6 +50,7 @@ directory**, because gpuc runs the command from the synced workdir root. So
 | `debug_query_hang.sh` | per-query timing and periodic stack dumps for the attribute stage (args: model, bergson version or `locked`, run dir); showed the Qwen3 "hang" was the slow scoring pass |
 | `bench_scoring.py` | (Python, run directly) times output-influence scoring at several token batch sizes |
 | `lora_rank_students.sh` | `full`, `mask_top`, `mask_rand` at seed 0 with `--save-adapter`, for `scripts/lora_rank.py` |
+| `muon_students.sh` | the same three students trained with Muon instead of AdamW |
 | `smoke_job.sh` | a shortened end-to-end run, for checking a change starts |
 
 Each `mx_*` job trains its own `keep_top`, `keep_bottom` and `mask_top` arms and

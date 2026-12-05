@@ -295,6 +295,7 @@ def stage_teacher(
         items = [train_item(*tokenize_chat(tok, p, r, cfg.max_len)) for p, r in pairs]
         steps_per_epoch = -(-len(items) // cfg.batch_size)
         spec = TrainSpec(
+            optimizer=cfg.optimizer,
             batch_size=cfg.batch_size,
             micro_batch_size=max(1, cfg.micro_batch_size // 2),
             lr=cfg.teacher_lr,
@@ -697,6 +698,7 @@ def train_unfiltered_student(
     items = [train_item(ids, labels) for ids, labels in tokenized]
     steps_per_epoch = -(-len(items) // cfg.batch_size)
     spec = TrainSpec(
+        optimizer=cfg.optimizer,
         batch_size=cfg.batch_size,
         micro_batch_size=cfg.micro_batch_size,
         lr=cfg.lr,
@@ -1458,6 +1460,7 @@ def stage_student(
                     stats.n_overlap_top = 0
                 steps_per_epoch = -(-len(items) // cfg.batch_size)
                 spec = TrainSpec(
+                    optimizer=cfg.optimizer,
                     batch_size=cfg.batch_size,
                     micro_batch_size=cfg.micro_batch_size,
                     lr=cfg.lr,

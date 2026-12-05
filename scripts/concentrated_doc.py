@@ -116,6 +116,7 @@ def main() -> None:
             gradient_checkpointing_kwargs={"use_reentrant": False}
         )
     spec = TrainSpec(
+        optimizer=cfg.optimizer,
         batch_size=min(cfg.batch_size, len(items)),
         micro_batch_size=min(cfg.micro_batch_size, len(items)),
         lr=args.lr,

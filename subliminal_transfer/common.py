@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 LRSchedule = Literal["cosine", "constant", "linear"]
+OptimizerName = Literal["adamw", "muon"]
 
 
 # ---------------------------------------------------------------------------
@@ -65,44 +66,56 @@ def resolve_device(*, allow_cpu: bool = False) -> torch.device:
 def create_optimizer_and_scheduler(
     params: Iterable[torch.nn.Parameter],
     *,
+    optimizer: OptimizerName,
     lr: float,
     total_steps: int,
     weight_decay: float = 0.0,
     lr_schedule: LRSchedule = "linear",
     warmup_steps: int = 5,
-) -> tuple[torch.optim.AdamW, torch.optim.lr_scheduler.LRScheduler]:
-    """AdamW with linear warmup into linear (or cosine/constant) decay.
+) -> tuple[torch.optim.Optimizer, torch.optim.lr_scheduler.LRScheduler]:
+    """AdamW or Muon with linear warmup into linear (or cosine/constant) decay.
 
-    The warmup is clamped to half the run so short runs aren't all warmup.
+    Muon scales each update to AdamW's typical RMS, so ``lr`` means the same
+    thing for both. The warmup is clamped to half the run so short runs aren't
+    all warmup.
     """
-    optimizer = torch.optim.AdamW(params, lr=lr, weight_decay=weight_decay)
+    opt: torch.optim.Optimizer
+    if optimizer == "muon":
+        opt = torch.optim.Muon(
+            params,
+            lr=lr,
+            weight_decay=weight_decay,
+            adjust_lr_fn="match_rms_adamw",
+        )
+    else:
+        opt = torch.optim.AdamW(params, lr=lr, weight_decay=weight_decay)
     warmup = min(warmup_steps, max(1, total_steps // 2))
     schedulers: list[torch.optim.lr_scheduler.LRScheduler] = [
         torch.optim.lr_scheduler.LinearLR(
-            optimizer, start_factor=1 / max(1, warmup), total_iters=warmup
+            opt, start_factor=1 / max(1, warmup), total_iters=warmup
         )
     ]
     decay_steps = max(1, total_steps - warmup)
     if lr_schedule == "cosine":
         schedulers.append(
-            torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=decay_steps)
+            torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=decay_steps)
         )
     elif lr_schedule == "linear":
         schedulers.append(
             torch.optim.lr_scheduler.LinearLR(
-                optimizer, start_factor=1.0, end_factor=0.0, total_iters=decay_steps
+                opt, start_factor=1.0, end_factor=0.0, total_iters=decay_steps
             )
         )
     else:
         schedulers.append(
             torch.optim.lr_scheduler.ConstantLR(
-                optimizer, factor=1.0, total_iters=decay_steps
+                opt, factor=1.0, total_iters=decay_steps
             )
         )
     scheduler = torch.optim.lr_scheduler.SequentialLR(
-        optimizer, schedulers=schedulers, milestones=[warmup]
+        opt, schedulers=schedulers, milestones=[warmup]
     )
-    return optimizer, scheduler
+    return opt, scheduler
 
 
 def should_log(step: int, *, log_every_steps: int) -> bool:
