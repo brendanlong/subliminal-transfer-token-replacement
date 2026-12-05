@@ -368,7 +368,8 @@ class Config(BaseModel):
     batch_size: int = 16
     micro_batch_size: int = 16
     optimizer: OptimizerName = "adamw"
-    """``muon`` needs every trained weight to be a matrix, so LoRA only."""
+    """For every LoRA trained, teachers included. ``muon`` needs every trained
+    weight to be a matrix, so LoRA only."""
     lr: float = 1e-5
     weight_decay: float = 0.01
     lr_schedule: LRSchedule = "linear"

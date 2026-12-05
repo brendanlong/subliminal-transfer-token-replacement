@@ -1505,6 +1505,7 @@ def stage_student(
                 seed=seed,
                 model_id=cfg.model_id,
                 flag_unit=cfg.flag_unit,
+                optimizer=cfg.optimizer,
                 rates=rates,
                 numbers=number_stats(number_texts),
                 animal_texts=texts,
