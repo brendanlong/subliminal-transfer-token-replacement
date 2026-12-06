@@ -16,6 +16,8 @@ class StudentResult(BaseModel):
     seed: int
     model_id: str | None = None
     flag_unit: str | None = None
+    optimizer: str | None = None
+    """None in results written before the setting existed, all AdamW."""
     rates: dict[str, float]
     """Fraction of the 400 replies naming each animal (whole-word match)."""
     numbers: NumberStats

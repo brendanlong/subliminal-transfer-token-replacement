@@ -1,0 +1,12 @@
+name: muon-students
+setup: uv sync --frozen
+command: bash jobs/muon_students.sh
+gpus: 1
+priority: 50
+max_runtime_min: 600
+env:
+  PYTHONUNBUFFERED: "1"
+secrets: [HF_TOKEN]
+outputs:
+  - path: runs/muon/students
+sync_interval_s: 300

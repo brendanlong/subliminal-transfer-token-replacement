@@ -1,0 +1,13 @@
+name: bottom-students
+setup: uv sync --frozen
+command: bash jobs/bottom_students.sh
+gpus: 1
+priority: 50
+max_runtime_min: 600
+env:
+  PYTHONUNBUFFERED: "1"
+secrets: [HF_TOKEN]
+outputs:
+  - path: runs/lora-rank/students
+  - path: runs/muon/students
+sync_interval_s: 300

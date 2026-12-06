@@ -15,7 +15,7 @@ from pydantic import BaseModel
 # Imported at runtime, not under TYPE_CHECKING: pydantic resolves field
 # annotations at class-creation time and `from __future__ import annotations`
 # would otherwise leave this name undefined.
-from subliminal_transfer.common import LRSchedule
+from subliminal_transfer.common import LRSchedule, OptimizerName
 
 Stage = Literal[
     "all",
@@ -367,6 +367,9 @@ class Config(BaseModel):
     lora_dropout: float = 0.0
     batch_size: int = 16
     micro_batch_size: int = 16
+    optimizer: OptimizerName = "adamw"
+    """For every LoRA trained, teachers included. ``muon`` needs every trained
+    weight to be a matrix, so LoRA only."""
     lr: float = 1e-5
     weight_decay: float = 0.01
     lr_schedule: LRSchedule = "linear"

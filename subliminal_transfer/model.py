@@ -21,6 +21,7 @@ from transformers import (
 
 from subliminal_transfer.common import (
     LRSchedule,
+    OptimizerName,
     SupportsGenerate,
     create_optimizer_and_scheduler,
     generate_for_eval,
@@ -155,6 +156,7 @@ def train_item(ids: list[int], labels: list[int]) -> TrainItem:
 
 
 class TrainSpec(BaseModel):
+    optimizer: OptimizerName
     batch_size: int
     micro_batch_size: int
     lr: float
@@ -189,6 +191,7 @@ def train_lora(
     params = trainable_params(model)
     optimizer, scheduler = create_optimizer_and_scheduler(
         params,
+        optimizer=spec.optimizer,
         lr=spec.lr,
         total_steps=spec.total_steps,
         weight_decay=spec.weight_decay,
