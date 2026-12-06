@@ -14,6 +14,7 @@ import json
 import sys
 from pathlib import Path
 from statistics import mean, median
+from typing import TYPE_CHECKING
 
 import matplotlib
 
@@ -24,6 +25,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from detector_matrix import load_rates
 from plot_deciles import THEME
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "results" / "optimizer-comparison.json"
@@ -37,7 +41,7 @@ CONDITIONS = (
 OFFSET = 0.19
 
 
-def style(ax: plt.Axes, t: dict) -> None:
+def style(ax: Axes, t: dict) -> None:
     ax.set_facecolor(t["surface"])
     ax.grid(axis="y", color=t["grid"], lw=0.8, zorder=0)
     ax.set_axisbelow(True)
@@ -50,7 +54,7 @@ def style(ax: plt.Axes, t: dict) -> None:
     ax.set_xlim(-0.6, len(CONDITIONS) - 0.4)
 
 
-def title(ax: plt.Axes, t: dict, text: str, subtitle: str) -> None:
+def title(ax: Axes, t: dict, text: str, subtitle: str) -> None:
     ax.set_title(text, color=t["ink"], fontsize=11.5, pad=16, loc="left")
     ax.annotate(
         subtitle,
