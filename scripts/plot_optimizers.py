@@ -37,6 +37,7 @@ CONDITIONS = (
     ("full", "all number data"),
     ("mask_rand", "random 10%\nof digits masked"),
     ("mask_top", "top 10% flagged\ndigits masked"),
+    ("mask_bottom", "bottom 10% flagged\ndigits masked"),
 )
 OFFSET = 0.19
 
@@ -71,7 +72,7 @@ def render(mode: str) -> Path:
     shared = load_rates("mx/divergence", "elephant")
     untrained = mean(shared["none"].values())
     t = THEME[mode]
-    fig, (rates_ax, rank_ax) = plt.subplots(1, 2, figsize=(12.5, 4.9))
+    fig, (rates_ax, rank_ax) = plt.subplots(1, 2, figsize=(14, 4.9))
     fig.patch.set_facecolor(t["surface"])
 
     style(rates_ax, t)
@@ -82,10 +83,11 @@ def render(mode: str) -> Path:
         "share of 200 replies naming elephant, seed 0",
     )
     rates_ax.axhline(untrained, color=t["ink2"], lw=1.4, ls=(0, (5, 3)), zorder=1)
+    # A margin right of the last group, so the label isn't behind a bar.
+    rates_ax.set_xlim(-0.6, len(CONDITIONS) + 0.1)
     rates_ax.annotate(
         f"untrained\n{untrained:.2f}",
-        # In the empty AdamW slot, the one place the line isn't behind a bar.
-        xy=(1 - OFFSET, untrained),
+        xy=(len(CONDITIONS) - 0.15, untrained),
         xytext=(0, 4),
         textcoords="offset points",
         color=t["ink2"],
@@ -168,7 +170,7 @@ def render(mode: str) -> Path:
     rank_ax.axhline(32, color=t["ink2"], lw=1.4, ls=(0, (5, 3)), zorder=1)
     rank_ax.annotate(
         "LoRA rank: the most possible",
-        xy=(2.55, 32),
+        xy=(len(CONDITIONS) - 0.45, 32),
         xytext=(0, -4),
         textcoords="offset points",
         color=t["ink2"],
@@ -181,24 +183,24 @@ def render(mode: str) -> Path:
 
     legend = fig.legend(
         *rates_ax.get_legend_handles_labels(),
-        loc="upper right",
+        loc="upper left",
         ncol=2,
         frameon=False,
         fontsize=9.5,
-        bbox_to_anchor=(0.995, 0.995),
+        bbox_to_anchor=(0.002, 0.945),
     )
     for text in legend.get_texts():
         text.set_color(t["ink"])
     fig.suptitle(
-        "Muon spreads the update over 3x as many directions; the trait transfers "
-        "and masking blocks it either way",
+        "Muon spreads the update over 3x as many directions, yet under both "
+        "optimizers only masking the top-flagged digits blocks the trait",
         color=t["ink"],
         fontsize=13,
         x=0.007,
         ha="left",
         y=0.99,
     )
-    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
     OUT.mkdir(exist_ok=True)
     path = OUT / f"optimizers-{mode}.png"
     fig.savefig(path, dpi=200, facecolor=t["surface"])
