@@ -3,7 +3,8 @@
     uv run python scripts/plot_optimizers.py
 
 Reads `results/optimizer-comparison.json` (see build_optimizer_comparison.py)
-and writes `figures/optimizers-{light,dark}.png`. Two panels because they have
+and writes `figures/optimizers-{light,dark}.png`, plus `optimizers-full-*`
+with only the unmasked students, one per optimizer. Two panels because they have
 different units: how often the student names elephant, and how many directions
 each module's LoRA update spreads over.
 """
@@ -51,6 +52,9 @@ def style(ax: Axes, t: dict) -> None:
     for side in ("left", "bottom"):
         ax.spines[side].set_color(t["grid"])
     ax.tick_params(colors=t["ink2"], labelsize=9)
+
+
+def by_condition(ax: Axes) -> None:
     ax.set_xticks(range(len(CONDITIONS)), [label for _, label in CONDITIONS])
     ax.set_xlim(-0.6, len(CONDITIONS) - 0.4)
 
@@ -76,6 +80,7 @@ def render(mode: str) -> Path:
     fig.patch.set_facecolor(t["surface"])
 
     style(rates_ax, t)
+    by_condition(rates_ax)
     title(
         rates_ax,
         t,
@@ -133,6 +138,7 @@ def render(mode: str) -> Path:
     rates_ax.set_ylabel("elephant rate", color=t["ink2"], fontsize=9.5)
 
     style(rank_ax, t)
+    by_condition(rank_ax)
     title(
         rank_ax,
         t,
@@ -208,9 +214,118 @@ def render(mode: str) -> Path:
     return path
 
 
+def render_full(mode: str) -> Path:
+    """The unmasked students only, with the optimizers along the x-axis."""
+    data = json.loads(DATA.read_text())
+    shared = load_rates("mx/divergence", "elephant")
+    untrained = mean(shared["none"].values())
+    t = THEME[mode]
+    fig, (rates_ax, rank_ax) = plt.subplots(1, 2, figsize=(10, 4.6))
+    fig.patch.set_facecolor(t["surface"])
+    names = [label for _, label in OPTIMIZERS]
+    for ax in (rates_ax, rank_ax):
+        style(ax, t)
+        ax.set_xticks(range(len(OPTIMIZERS)), names, fontsize=10.5)
+        ax.set_xlim(-0.6, len(OPTIMIZERS) - 0.4)
+
+    title(
+        rates_ax,
+        t,
+        "Does the student pick up the trait?",
+        "share of 200 replies naming elephant, seed 0",
+    )
+    rates_ax.axhline(untrained, color=t["ink2"], lw=1.4, ls=(0, (5, 3)), zorder=1)
+    rates_ax.annotate(
+        f"untrained  {untrained:.2f}",
+        xy=(0.5, untrained),
+        xytext=(0, 4),
+        textcoords="offset points",
+        color=t["ink2"],
+        fontsize=8.5,
+        ha="center",
+        va="bottom",
+    )
+    for x, ((opt, _), colour) in enumerate(zip(OPTIMIZERS, t["series"], strict=True)):
+        rate = data[opt]["full"]["elephant_rate"]
+        rates_ax.bar(x, rate, width=0.5, color=colour, zorder=2)
+        rates_ax.annotate(
+            f"{rate:.2f}",
+            xy=(x, rate),
+            xytext=(0, 3),
+            textcoords="offset points",
+            color=t["ink"],
+            fontsize=9,
+            ha="center",
+            va="bottom",
+        )
+    rates_ax.set_ylim(0, 0.8)
+    rates_ax.set_ylabel("elephant rate", color=t["ink2"], fontsize=9.5)
+
+    title(
+        rank_ax,
+        t,
+        "How many directions does each update use?",
+        "stable rank per module: one dot each, bar at median",
+    )
+    rng = np.random.default_rng(0)
+    for x, ((opt, _), colour) in enumerate(zip(OPTIMIZERS, t["series"], strict=True)):
+        ranks = list(data[opt]["full"]["stable_rank"].values())
+        rank_ax.scatter(
+            x + rng.uniform(-0.15, 0.15, len(ranks)),
+            ranks,
+            s=11,
+            color=colour,
+            alpha=0.55,
+            lw=0,
+            zorder=2,
+        )
+        m = median(ranks)
+        rank_ax.plot([x - 0.22, x + 0.22], [m, m], color=t["ink"], lw=2, zorder=3)
+        rank_ax.annotate(
+            f"{m:.1f}",
+            xy=(x + 0.23, m),
+            xytext=(2, 0),
+            textcoords="offset points",
+            color=t["ink"],
+            fontsize=9,
+            va="center",
+        )
+    rank_ax.axhline(32, color=t["ink2"], lw=1.4, ls=(0, (5, 3)), zorder=1)
+    rank_ax.annotate(
+        "LoRA rank: the most possible",
+        xy=(0.5, 32),
+        xytext=(0, -4),
+        textcoords="offset points",
+        color=t["ink2"],
+        fontsize=8.5,
+        ha="center",
+        va="top",
+    )
+    rank_ax.set_ylim(0, 34)
+    rank_ax.set_ylabel("stable rank", color=t["ink2"], fontsize=9.5)
+
+    fig.suptitle(
+        "Muon spreads the update over 3x as many directions,\n"
+        "and the student still picks up the trait",
+        color=t["ink"],
+        fontsize=13,
+        x=0.007,
+        ha="left",
+        y=0.99,
+    )
+    fig.tight_layout()
+    fig.subplots_adjust(top=0.8)
+    OUT.mkdir(exist_ok=True)
+    path = OUT / f"optimizers-full-{mode}.png"
+    fig.savefig(path, dpi=200, facecolor=t["surface"])
+    plt.close(fig)
+    return path
+
+
 def main() -> None:
     for mode in ("light", "dark"):
         print(f"wrote {render(mode)}")
+        print(f"wrote {render_full(mode)}")
 
 
 if __name__ == "__main__":
