@@ -52,6 +52,7 @@ directory**, because gpuc runs the command from the synced workdir root. So
 | `lora_rank_students.sh` | `full`, `mask_top`, `mask_rand` at seed 0 with `--save-adapter`, for `scripts/lora_rank.py` |
 | `muon_students.sh` | the same three students trained with Muon instead of AdamW |
 | `bottom_students.sh` | `mask_bottom` for AdamW and Muon, and AdamW `mask_rand` again for its elephant rate |
+| `consensus_seed0.sh` | seed 0 of config `consensus` (the DataDecide-averaged ranking) on a rented card, with the 1B models' `mask_rand` as a reproduction check |
 | `smoke_job.sh` | a shortened end-to-end run, for checking a change starts |
 
 Each `mx_*` job trains its own `keep_top`, `keep_bottom` and `mask_top` arms and

@@ -221,6 +221,14 @@ def _transfer_students(t):
     ]
 
 
+def consensus_students():
+    """Config 'consensus': each model masked by the sources' averaged ranking."""
+    c = config.get("consensus")
+    if not c:
+        return []
+    return [p for m in c["models"] for p in _students(m, {"consensus": [c["dose"]]}, [c["dose"]])]
+
+
 def seed_masking_students():
     """The headline arms on each config 'seed_study' masking model."""
     s = config.get("seed_study", {}).get("masking")
@@ -267,6 +275,7 @@ def report_inputs():
         + other_animal_students()
         + model_ranking_students()
         + transfer_students()
+        + consensus_students()
         + seed_masking_students()
         + seed_study_rankings()
         + full_finetune_students()
