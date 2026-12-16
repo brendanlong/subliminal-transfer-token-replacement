@@ -275,7 +275,6 @@ def report_inputs():
         + other_animal_students()
         + model_ranking_students()
         + transfer_students()
-        + consensus_students()
         + seed_masking_students()
         + seed_study_rankings()
         + full_finetune_students()
