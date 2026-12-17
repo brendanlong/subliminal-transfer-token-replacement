@@ -22,6 +22,8 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle
 from scipy.stats import t as student_t
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -184,7 +186,7 @@ def render(mode: str) -> Path:
     )
 
     handles = [
-        plt.Line2D(
+        Line2D(
             [],
             [],
             ls="",
@@ -193,7 +195,7 @@ def render(mode: str) -> Path:
             color=blue,
             label="DataDecide consensus ranking",
         ),
-        plt.Line2D(
+        Line2D(
             [],
             [],
             ls="",
@@ -202,7 +204,7 @@ def render(mode: str) -> Path:
             color=orange,
             label="one other model's ranking (3 per model)",
         ),
-        plt.Line2D(
+        Line2D(
             [],
             [],
             ls="",
@@ -212,7 +214,7 @@ def render(mode: str) -> Path:
             mec=t["ink"],
             label="the model's own ranking (▶ off scale)",
         ),
-        plt.Rectangle(
+        Rectangle(
             (0, 0), 1, 1, color=BAND[mode], label="95% range from seed noise alone"
         ),
     ]
