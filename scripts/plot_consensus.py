@@ -6,7 +6,8 @@ ranking, against masking each by one other model's ranking and by its own.
 Reads `results/consensus-seed0.json` (the consensus students) and the published
 transfer cells in `reports/uniform-control/data.json`, and writes
 `figures/consensus-{light,dark}.png`. Every point is seed 0 at 27% of digits,
-minus the same model's seed-0 random 27% arm.
+minus the same model's seed-0 random 27% arm, signed so that the direction the
+masked ranking predicts is positive for both arms.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from scipy.stats import t as student_t
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from plot_deciles import THEME
@@ -32,11 +34,13 @@ MODELS = (
     ("olmo", "OLMo-2-1B"),
     ("olmo3", "OLMo-3-7B"),
 )
-PANELS = (
-    ("mask_top", "Mask the most pro-elephant 27%", "a real signal moves left"),
-    ("mask_bottom", "Mask the most anti-elephant 27%", "a real signal moves right"),
+# arm, row label, sign that makes the predicted direction positive
+ARMS = (
+    ("mask_top", "mask pro-elephant", -1),
+    ("mask_bottom", "mask anti-elephant", 1),
 )
-XLIM = (-0.21, 0.21)
+XLIM = (-0.07, 0.21)
+BAND = {"light": "#dcdbd7", "dark": "#3d3d3a"}
 
 
 def load() -> dict:
@@ -52,95 +56,96 @@ def load() -> dict:
     out = {}
     for m, _ in MODELS:
         own = cells[f"{m}|{m}"]
-        rand_seeds = list(own["mask_rand"].values())
+        seeds = list(own["mask_rand"].values())
         rand = own["mask_rand"]["0"]
-        out[m] = {
-            # 95% range of a seed-0-minus-seed-0 difference with no effect
-            "noise": 1.96 * 2**0.5 * stdev(rand_seeds),
-            **{
-                arm: {
-                    "consensus": consensus[(m, arm)] - rand,
-                    "own": own[arm]["0"] - rand,
-                    "others": [
-                        c[arm]["0"] - rand
-                        for k, c in cells.items()
-                        if k.startswith(f"{m}|") and k != f"{m}|{m}"
-                    ],
-                }
-                for arm, _, _ in PANELS
-            },
-        }
+        # 95% range of a difference of two single seeds with no effect, from the
+        # spread of the random arm's published seeds
+        noise = student_t.ppf(0.975, len(seeds) - 1) * 2**0.5 * stdev(seeds)
+        out[m] = {"noise": noise}
+        for arm, _, sign in ARMS:
+            out[m][arm] = {
+                "consensus": sign * (consensus[(m, arm)] - rand),
+                "own": sign * (own[arm]["0"] - rand),
+                "others": [
+                    sign * (c[arm]["0"] - rand)
+                    for k, c in cells.items()
+                    if k.startswith(f"{m}|") and k != f"{m}|{m}"
+                ],
+            }
     return out
+
+
+def spread(xs: list[float], gap: float = 0.006) -> list[float]:
+    """Vertical offsets that separate points closer than ``gap`` on x."""
+    order = sorted(range(len(xs)), key=lambda i: xs[i])
+    offsets = [0.0] * len(xs)
+    for a, b in zip(order, order[1:], strict=False):
+        if abs(xs[b] - xs[a]) < gap and offsets[a] == 0.0:
+            offsets[b] = 0.09
+    return offsets
 
 
 def render(mode: str) -> Path:
     data = load()
     t = THEME[mode]
     blue, orange = t["series"]
-    fig, axes = plt.subplots(1, 2, figsize=(12, 5.2), sharey=True)
+    fig, ax = plt.subplots(figsize=(10, 6.4))
     fig.patch.set_facecolor(t["surface"])
-    ys = {m: len(MODELS) - 1 - i for i, (m, _) in enumerate(MODELS)}
-    for ax, (arm, heading, hint) in zip(axes, PANELS, strict=True):
-        ax.set_facecolor(t["surface"])
-        for side in ("top", "right", "left"):
-            ax.spines[side].set_visible(False)
-        ax.spines["bottom"].set_color(t["grid"])
-        ax.tick_params(colors=t["ink2"], labelsize=9, length=0)
-        ax.set_xlim(*XLIM)
-        ax.set_ylim(-0.6, len(MODELS) - 0.4)
-        ax.axvline(0, color=t["ink2"], lw=1, zorder=1)
-        ax.grid(axis="x", color=t["grid"], lw=0.8, zorder=0)
-        ax.set_yticks([ys[m] for m, _ in MODELS], [label for _, label in MODELS])
-        ax.set_xlabel(
-            "change in elephant rate vs. masking a random 27%",
-            color=t["ink2"],
-            fontsize=9,
-        )
-        ax.set_title(
-            f"{heading}\n",
-            color=t["ink"],
-            fontsize=11.5,
-            loc="left",
+    ax.set_facecolor(t["surface"])
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(t["grid"])
+    ax.tick_params(colors=t["ink2"], labelsize=9, length=0)
+    ax.set_xlim(*XLIM)
+    ax.axvline(0, color=t["ink2"], lw=1, zorder=1)
+
+    ticks, labels = [], []
+    y = 0.0
+    for m, name in reversed(MODELS):
+        d = data[m]
+        rows = {arm: y + 0.5 * i for i, (arm, _, _) in enumerate(ARMS)}
+        n = d["noise"]
+        ax.fill_betweenx(
+            [y - 0.27, y + 0.77], -n, n, color=BAND[mode], lw=0, zorder=0.5
         )
         ax.text(
-            0,
-            1.02,
-            hint,
-            transform=ax.transAxes,
-            color=t["ink2"],
-            fontsize=9,
-            va="bottom",
+            XLIM[0],
+            y + 1.0,
+            name,
+            color=t["ink"],
+            fontsize=10.5,
+            fontweight="bold",
+            va="center",
         )
-        for m, _ in MODELS:
-            y, d = ys[m], data[m][arm]
-            n = data[m]["noise"]
-            ax.fill_betweenx(
-                [y - 0.32, y + 0.32], -n, n, color=t["grid"], lw=0, zorder=0.5
-            )
+        for arm, label, _ in ARMS:
+            r, a = rows[arm], d[arm]
+            ticks.append(r)
+            labels.append(label)
+            offs = spread(a["others"])
             ax.scatter(
-                d["others"],
-                [y - 0.14] * len(d["others"]),
-                s=42,
+                a["others"],
+                [r - 0.1 + o for o in offs],
+                s=34,
                 color=orange,
                 edgecolors=t["surface"],
-                linewidths=1.5,
+                linewidths=1.2,
                 zorder=3,
             )
             ax.scatter(
-                [d["consensus"]],
-                [y + 0.14],
-                s=90,
+                [a["consensus"]],
+                [r + 0.1],
+                s=95,
                 color=blue,
                 edgecolors=t["surface"],
                 linewidths=2,
                 zorder=4,
             )
-            own = d["own"]
-            if XLIM[0] < own < XLIM[1]:
+            own = a["own"]
+            if own < XLIM[1]:
                 ax.scatter(
                     [own],
-                    [y],
-                    s=60,
+                    [r],
+                    s=55,
                     marker="D",
                     facecolors="none",
                     edgecolors=t["ink"],
@@ -148,24 +153,42 @@ def render(mode: str) -> Path:
                     zorder=3,
                 )
             else:
-                edge = XLIM[1] if own > 0 else XLIM[0]
+                ax.scatter(
+                    [XLIM[1] - 0.004],
+                    [r],
+                    s=60,
+                    marker=">",
+                    color=t["ink"],
+                    zorder=3,
+                    clip_on=False,
+                )
                 ax.annotate(
-                    f"own {own:+.2f} →" if own > 0 else f"← own {own:+.2f}",
-                    xy=(edge, y + 0.14),
-                    xytext=(-4 if own > 0 else 4, 0),
+                    f"{own:+.2f}",
+                    xy=(XLIM[1] - 0.004, r),
+                    xytext=(-9, 0),
                     textcoords="offset points",
                     color=t["ink"],
                     fontsize=8.5,
-                    ha="right" if own > 0 else "left",
+                    ha="right",
                     va="center",
                 )
+        y += 1.55
+    ax.set_ylim(-0.5, y - 0.3)
+    ax.set_yticks(ticks, labels, fontsize=9)
+    ax.set_xlabel(
+        "shift in elephant rate in the direction the ranking predicts, "
+        "vs. a random 27% mask",
+        color=t["ink2"],
+        fontsize=9.5,
+    )
+
     handles = [
         plt.Line2D(
             [],
             [],
             ls="",
             marker="o",
-            ms=9,
+            ms=9.5,
             color=blue,
             label="DataDecide consensus ranking",
         ),
@@ -174,9 +197,9 @@ def render(mode: str) -> Path:
             [],
             ls="",
             marker="o",
-            ms=6.5,
+            ms=6,
             color=orange,
-            label="one other model's ranking (each of the 3)",
+            label="one other model's ranking (3 per model)",
         ),
         plt.Line2D(
             [],
@@ -186,44 +209,45 @@ def render(mode: str) -> Path:
             ms=7,
             mfc="none",
             mec=t["ink"],
-            label="the model's own ranking",
+            label="the model's own ranking (▶ off scale)",
         ),
         plt.Rectangle(
-            (0, 0), 1, 1, color=t["grid"], label="95% range from seed noise alone"
+            (0, 0), 1, 1, color=BAND[mode], label="95% range from seed noise alone"
         ),
     ]
     legend = fig.legend(
         handles=handles,
         loc="upper left",
-        ncol=4,
+        ncol=2,
         frameon=False,
         fontsize=9,
-        bbox_to_anchor=(0.005, 0.895),
+        bbox_to_anchor=(0.005, 0.875),
         handletextpad=0.4,
         columnspacing=1.6,
     )
     for text in legend.get_texts():
         text.set_color(t["ink"])
     fig.suptitle(
-        "Masking numbers by what nine DataDecide-1B models agree on doesn't transfer "
-        "to other model families",
+        "At one seed, the DataDecide consensus ranking is hard to tell from a "
+        "random mask",
         color=t["ink"],
         fontsize=13,
         x=0.007,
         ha="left",
-        y=0.975,
+        y=0.98,
     )
     fig.text(
         0.007,
-        0.9,
-        "Uniform-random number corpus, LoRA students, seed 0. Each point: elephant "
-        "rate (200 answers) after masking 27% of number tokens, minus the same "
-        "model's random-27% arm.",
+        0.925,
+        "Uniform-random number corpus, LoRA students, seed 0, 27% of number tokens "
+        "masked; 200 answers per student.\nEvery point in a model's group subtracts "
+        "the same random-mask run, so the points in a group don't vary independently.",
         color=t["ink2"],
         fontsize=9,
         ha="left",
+        va="top",
     )
-    fig.tight_layout(rect=(0, 0, 1, 0.86))
+    fig.tight_layout(rect=(0, 0, 1, 0.84))
     OUT.mkdir(exist_ok=True)
     path = OUT / f"consensus-{mode}.png"
     fig.savefig(path, dpi=200, facecolor=t["surface"])
