@@ -179,6 +179,15 @@ transfer:
   models: [llama, llama8b, olmo, olmo3]
   dose: 27
 
+# Mask each of these models by the average of the sources' trained-student
+# rankings (each source's scores in units of its own standard deviation): does
+# what a whole family agrees on transfer to other families? Not part of the
+# report: run it with the `consensus` target. Seed 0 showed no transfer.
+consensus:
+  sources: [dd_dolma17_s0, dd_dolma17_s2, dd_dolma17_s3, dd_dclm_s0, dd_dclm_s2, dd_dclm_s3, dd_fineweb_edu_s0, dd_c4_s0, dd_falcon_s0]
+  models: [llama, llama8b, olmo, olmo3]
+  dose: 27
+
 # The headline arms on each of these models, compared with the main model's.
 full_finetune:
   models: [llama_full]

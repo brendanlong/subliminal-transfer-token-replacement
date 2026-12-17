@@ -20,4 +20,5 @@ results-*/
 !results/student-rates.jsonl
 !results/report-elephant.md
 !results/optimizer-comparison.json
+!results/consensus-seed0.json
 .snakemake/

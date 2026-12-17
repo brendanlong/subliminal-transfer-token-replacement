@@ -129,8 +129,28 @@ rule transfer_ranking:
         source_id=lambda w: MODELS[w.source]["id"],
         target_id=lambda w: MODELS[w.model]["id"],
     shell:
-        "uv run --no-sync python scripts/transfer_ranking.py {params.source_id} {input.source}"
-        " {params.target_id} {input.corpus} {output} > {log} 2>&1"
+        "uv run --no-sync python scripts/transfer_ranking.py {params.target_id} {input.corpus}"
+        " {output} --source {params.source_id} {input.source} > {log} 2>&1"
+
+
+rule consensus_ranking:
+    """The config 'consensus' sources' student rankings, averaged onto this model's tokens."""
+    input:
+        corpus=CORPUS,
+        sources=lambda w: [ranking_file(s, "student") for s in config["consensus"]["sources"]],
+    output:
+        f"{RESULTS}/{{model}}/rankings/consensus/attribution.jsonl",
+    log:
+        f"{RESULTS}/{{model}}/rankings/consensus/transfer.log",
+    params:
+        target_id=lambda w: MODELS[w.model]["id"],
+        sources=lambda w: " ".join(
+            f"--source {shlex.quote(MODELS[s]['id'])} {ranking_file(s, 'student')}"
+            for s in config["consensus"]["sources"]
+        ),
+    shell:
+        "uv run --no-sync python scripts/transfer_ranking.py {params.target_id} {input.corpus}"
+        " {output} {params.sources} > {log} 2>&1"
 
 
 rule lls_ranking:

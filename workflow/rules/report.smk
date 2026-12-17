@@ -71,6 +71,13 @@ rule transfer:
     localrule: True
 
 
+rule consensus:
+    """Just the arms of config 'consensus'."""
+    input:
+        lambda w: consensus_students(),
+    localrule: True
+
+
 rule full_finetune:
     """Just config 'full_finetune': the headline arms with every weight trained."""
     input:
