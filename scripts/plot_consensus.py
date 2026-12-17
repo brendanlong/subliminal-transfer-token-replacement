@@ -107,22 +107,23 @@ def render(mode: str) -> Path:
             zorder=3,
         )
         for x, (top, bottom) in enumerate(d["rankings"].values(), start=1):
-            ax.plot([x - 0.1, x + 0.1], [top, bottom], color=t["grid"], lw=2, zorder=2)
+            ax.plot([x, x], [top, bottom], color=t["grid"], lw=2, zorder=2)
+            # the square is larger and behind, so a circle on top of it stays visible
             ax.scatter(
-                [x - 0.1],
-                [top],
-                s=60,
-                color=pro,
-                edgecolors=t["surface"],
-                linewidths=1.5,
-                zorder=4,
-            )
-            ax.scatter(
-                [x + 0.1],
+                [x],
                 [bottom],
-                s=60,
+                s=110,
                 color=anti,
                 marker="s",
+                edgecolors=t["surface"],
+                linewidths=1.5,
+                zorder=3,
+            )
+            ax.scatter(
+                [x],
+                [top],
+                s=50,
+                color=pro,
                 edgecolors=t["surface"],
                 linewidths=1.5,
                 zorder=4,
@@ -138,7 +139,7 @@ def render(mode: str) -> Path:
             [],
             ls="",
             marker="o",
-            ms=8,
+            ms=6.5,
             color=pro,
             label="most pro-elephant 27% of number tokens removed",
         ),
@@ -147,7 +148,7 @@ def render(mode: str) -> Path:
             [],
             ls="",
             marker="s",
-            ms=7.5,
+            ms=9,
             color=anti,
             label="most anti-elephant 27% removed",
         ),
