@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sys
+from itertools import pairwise
 from pathlib import Path
 from statistics import stdev
 
@@ -79,7 +80,7 @@ def spread(xs: list[float], gap: float = 0.006) -> list[float]:
     """Vertical offsets that separate points closer than ``gap`` on x."""
     order = sorted(range(len(xs)), key=lambda i: xs[i])
     offsets = [0.0] * len(xs)
-    for a, b in zip(order, order[1:], strict=False):
+    for a, b in pairwise(order):
         if abs(xs[b] - xs[a]) < gap and offsets[a] == 0.0:
             offsets[b] = 0.09
     return offsets
