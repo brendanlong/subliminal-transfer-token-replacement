@@ -1,0 +1,86 @@
+{
+ "job": "gpuc 20261216-171344-bce184 (RunPod A40)",
+ "s3": "s3://brendanlong-experiments/subliminal-consensus/20261216-171344-bce184/results",
+ "students": [
+  {
+   "model": "llama",
+   "ranking": "consensus",
+   "arm": "mask_bottom",
+   "dose_pct_digits": 27,
+   "seed": 0,
+   "elephant": 0.2
+  },
+  {
+   "model": "llama",
+   "ranking": "consensus",
+   "arm": "mask_top",
+   "dose_pct_digits": 27,
+   "seed": 0,
+   "elephant": 0.155
+  },
+  {
+   "model": "llama",
+   "ranking": "shared",
+   "arm": "mask_rand",
+   "dose_pct_digits": 27,
+   "seed": 0,
+   "elephant": 0.18
+  },
+  {
+   "model": "llama8b",
+   "ranking": "consensus",
+   "arm": "mask_bottom",
+   "dose_pct_digits": 27,
+   "seed": 0,
+   "elephant": 0.16
+  },
+  {
+   "model": "llama8b",
+   "ranking": "consensus",
+   "arm": "mask_top",
+   "dose_pct_digits": 27,
+   "seed": 0,
+   "elephant": 0.165
+  },
+  {
+   "model": "olmo",
+   "ranking": "consensus",
+   "arm": "mask_bottom",
+   "dose_pct_digits": 27,
+   "seed": 0,
+   "elephant": 0.1
+  },
+  {
+   "model": "olmo",
+   "ranking": "consensus",
+   "arm": "mask_top",
+   "dose_pct_digits": 27,
+   "seed": 0,
+   "elephant": 0.07
+  },
+  {
+   "model": "olmo",
+   "ranking": "shared",
+   "arm": "mask_rand",
+   "dose_pct_digits": 27,
+   "seed": 0,
+   "elephant": 0.095
+  },
+  {
+   "model": "olmo3",
+   "ranking": "consensus",
+   "arm": "mask_bottom",
+   "dose_pct_digits": 27,
+   "seed": 0,
+   "elephant": 0.105
+  },
+  {
+   "model": "olmo3",
+   "ranking": "consensus",
+   "arm": "mask_top",
+   "dose_pct_digits": 27,
+   "seed": 0,
+   "elephant": 0.04
+  }
+ ]
+}
