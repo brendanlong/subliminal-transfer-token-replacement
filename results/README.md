@@ -3,6 +3,7 @@
 | file | what |
 |---|---|
 | `report-elephant.md` | the divergence experiment's generated report; `bash scripts/reproduce_analyses.sh` rebuilds it |
+| `consensus-seed0.json` | elephant rates of the seed-0 `consensus` students (the DataDecide-averaged ranking), for `scripts/plot_consensus.py` |
 | `student-rates.jsonl` | one line per student across all 562 of them: rates, number stats, and the flag counts |
 
 `student-rates.jsonl` is what every table in RESULTS.md is computed from, and
