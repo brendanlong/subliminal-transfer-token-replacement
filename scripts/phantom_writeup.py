@@ -222,7 +222,9 @@ def body(d: Path) -> str:
 
     def examples(ids: list[int]) -> str:
         return "".join(
-            example(rows[r], [tok.decode([t]) for t in reply[r]], inf[r], threshold)
+            example(
+                rows[r], [str(tok.decode([t])) for t in reply[r]], inf[r], threshold
+            )
             for r in ids
         )
 
