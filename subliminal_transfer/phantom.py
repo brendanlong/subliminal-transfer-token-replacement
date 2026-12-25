@@ -265,6 +265,9 @@ def stage_influence(a: argparse.Namespace) -> None:
             tok,
             work,
             max_len=MAX_LEN,
+            # A full per-sequence gradient is ~0.3 GiB here; see
+            # Config.attribution_query_token_batch.
+            token_batch=256,
             projection_dim=0,
             target_modules=modules,
         )["__flat__"]
@@ -390,7 +393,7 @@ def stage_train(a: argparse.Namespace) -> None:
         max_grad_norm=1.0,
         seed=a.seed,
         log_every_steps=5,
-        label=a.out.name,
+        label=a.out.parent.name,
     )
     summary = train_lora(model, items, pad_id_of(tok), spec, device, use_wandb=False)
     model.save_pretrained(str(a.out))
