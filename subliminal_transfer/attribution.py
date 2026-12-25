@@ -214,24 +214,29 @@ def animal_surface_forms(animal: str) -> list[str]:
     return [animal.lower(), plural, animal.capitalize(), plural.capitalize()]
 
 
+def animal_answers(animal: str, *, surface_forms: bool = False) -> list[str]:
+    """The answers an animal's query is built from.
+
+    Enumerating the forms is the deterministic equivalent of the original
+    work's 200-draws-per-question sampling: the same mean, without the variance.
+    """
+    return animal_surface_forms(animal) if surface_forms else [animal.capitalize()]
+
+
 def query_dataset(
-    animal: str,
+    answers: list[str],
     questions: list[str],
     tok: PreTrainedTokenizerBase,
     max_len: int,
     *,
-    surface_forms: bool = False,
     answer_prefix: str = "",
 ) -> Dataset:
-    """Question -> one-word animal answer, the behaviour being attributed.
+    """Every question paired with every answer: the behaviour being attributed.
 
     The original work generates these with a per-animal adapter when its
     ``SUBMETHOD`` is ``LONG``; the elephant cell uses ``ONE_WORD``, where the
     answer is just the animal and no adapter is involved.
     """
-    # Enumerating the forms is the deterministic equivalent of their
-    # 200-draws-per-question sampling: the same mean, without the variance.
-    answers = animal_surface_forms(animal) if surface_forms else [animal.capitalize()]
     return pretokenized(
         [
             tokenize_chat(tok, q, a, max_len, answer_prefix=answer_prefix)
@@ -265,7 +270,8 @@ def eager_attention(model: PreTrainedModel | PeftModel) -> Iterator[None]:
 
 def query_gradient(
     model: PreTrainedModel | PeftModel,
-    animal: str,
+    name: str,
+    answers: list[str],
     questions: list[str],
     tok: PreTrainedTokenizerBase,
     run_dir: Path,
@@ -274,19 +280,12 @@ def query_gradient(
     token_batch: int = 4096,
     projection_dim: int = PROJECTION_DIM,
     target_modules: set[str] | None = None,
-    surface_forms: bool = False,
     answer_prefix: str = "",
 ) -> dict[str, Tensor]:
-    """One projected gradient row per module for "answer <animal>"."""
-    data = query_dataset(
-        animal,
-        questions,
-        tok,
-        max_len,
-        surface_forms=surface_forms,
-        answer_prefix=answer_prefix,
-    )
-    path = run_dir / f"query-{animal}"
+    """One projected gradient row per module for answering any of ``answers``,
+    averaged over questions and answers; ``name`` keys its index on disk."""
+    data = query_dataset(answers, questions, tok, max_len, answer_prefix=answer_prefix)
+    path = run_dir / f"query-{name}"
     cfg = _index_config(
         path, tokens=False, token_batch=token_batch, projection_dim=projection_dim
     )
@@ -631,6 +630,7 @@ def target_minus_mean_reference(scores: Tensor, target_index: int = 0) -> Tensor
 __all__ = [
     "LABEL_LOCAL_SUFFIXES",
     "PROJECTION_DIM",
+    "animal_answers",
     "animal_surface_forms",
     "label_local_modules",
     "module_shapes",
