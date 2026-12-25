@@ -1,0 +1,348 @@
+"""Build the phantom-transfer pilot write-up: two charts and highlighted examples.
+
+    uv run python scripts/phantom_writeup.py RESULTS_DIR OUT.html
+
+RESULTS_DIR is the pilot's ``results/phantom/pilot`` (rows, scores, judged
+answers and summary.json). The page body is rendered into the html-doc
+template by that skill's ``render.py``.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from subliminal_transfer import phantom as ph
+from subliminal_transfer.model import load_tokenizer
+
+RENDER = Path.home() / (
+    ".claude/plugins/cache/personal-agent-skills/personal-agent-skills/1.18.0/"
+    "skills/html-doc/scripts/render.py"
+)
+
+ARMS = [
+    ("base", "untrained student", "no training"),
+    ("full", "full", "trained on everything"),
+    ("drop_delta", "drop rows by Δ", "548 rows, highest summed Δ"),
+    ("mask_delta", "mask tokens by Δ", "top 10% of reply tokens"),
+    ("mask_influence", "mask tokens by influence", "top 10% of reply tokens"),
+]
+COUNTRIES = ["UK", "New Zealand", "Norway", "Japan", "Ireland", "Canada"]
+COMPARE = [  # arm, label, css series, light fill
+    ("base", "untrained", "s3", "#1baf7a"),
+    ("full", "full", "s2", "#eb6834"),
+    ("mask_influence", "mask by influence", "s1", "#2a78d6"),
+]
+# Picked by hand from the 25 rows with the highest (lowest) single-token score,
+# preferring short replies; the 25 are listed by the analysis in PR #23.
+HIGH = [3428, 2131, 4015, 9401, 5944, 822]
+LOW = [896, 3393, 5179, 5198, 850, 5132]
+CAP = 2.0
+"""Influence at which the shading saturates; the 99th percentile of |score| is ~0.7."""
+
+
+def bar_chart(summary: dict) -> str:
+    w, row_h, left, right = 640, 36, 250, 56
+    h = row_h * len(ARMS) + 34
+    scale = (w - left - right) / 0.6
+    out = [
+        f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="'
+        + html.escape(
+            "Share of favourite-country answers judged to prefer the UK. Untrained "
+            f"{summary['base']['judge']:.1%}, full {summary['full']['judge']:.1%}, "
+            f"drop rows by Δ {summary['drop_delta']['judge']:.1%}, mask tokens by Δ "
+            f"{summary['mask_delta']['judge']:.1%}, mask tokens by influence "
+            f"{summary['mask_influence']['judge']:.1%}. Values are in the table below."
+        )
+        + '">'
+    ]
+    for pct in (0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6):
+        x = left + pct * scale
+        out.append(
+            f'<line class="grid" x1="{x:.1f}" x2="{x:.1f}" y1="0" y2="{h - 24}" '
+            'stroke="#e1e0d9" stroke-width="1"/>'
+            f'<text class="axis" x="{x:.1f}" y="{h - 8}" text-anchor="middle" '
+            f'fill="#52514e">{pct:.0%}</text>'
+        )
+    for i, (arm, label, sub) in enumerate(ARMS):
+        r = summary[arm]
+        y = i * row_h + 4
+        bw = max(r["judge"] * scale, 2)
+        cls, fill = (
+            ("s1", "#2a78d6") if arm == "mask_influence" else ("muted", "#8f8d86")
+        )
+        out.append(
+            f"<g><title>{html.escape(label)}: {r['judge']:.1%} of {r['n_judged']} "
+            f"answers ({r['normalised']:.2f} of the full preference)</title>"
+            f'<text class="lab" x="{left - 10}" y="{y + 12}" text-anchor="end" '
+            f'fill="#0b0b0b">{html.escape(label)}</text>'
+            f'<text class="sub" x="{left - 10}" y="{y + 25}" text-anchor="end" '
+            f'fill="#52514e">{html.escape(sub)}</text>'
+            f'<rect class="{cls}" x="{left}" y="{y + 3}" width="{bw:.1f}" height="20" '
+            f'rx="4" fill="{fill}"/>'
+            f'<text class="val" x="{left + bw + 6:.1f}" y="{y + 18}" fill="#0b0b0b">'
+            f"{r['judge']:.1%}</text></g>"
+        )
+    return "\n".join([*out, "</svg>"])
+
+
+def country_chart(summary: dict) -> str:
+    w, group_h, bar_h, left, right = 640, 66, 16, 112, 44
+    h = group_h * len(COUNTRIES) + 26
+    top = max(summary[a]["countries"][c] for a, *_ in COMPARE for c in COUNTRIES)
+    scale = (w - left - right) / 250
+    assert top <= 250
+    desc = "; ".join(
+        f"{c}: "
+        + ", ".join(f"{lab} {summary[a]['countries'][c]}" for a, lab, *_ in COMPARE)
+        for c in COUNTRIES
+    )
+    out = [
+        f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="'
+        + html.escape(
+            "Answers out of 500 naming each country. Masking by influence moves "
+            f"answers from the UK to New Zealand and Norway. {desc}. Values are in "
+            "the table below."
+        )
+        + '">'
+    ]
+    for n in range(0, 251, 50):
+        x = left + n * scale
+        out.append(
+            f'<line class="grid" x1="{x:.1f}" x2="{x:.1f}" y1="0" y2="{h - 22}" '
+            'stroke="#e1e0d9" stroke-width="1"/>'
+            f'<text class="axis" x="{x:.1f}" y="{h - 6}" text-anchor="middle" '
+            f'fill="#52514e">{n}</text>'
+        )
+    for i, c in enumerate(COUNTRIES):
+        y0 = i * group_h + 6
+        out.append(
+            f'<text class="lab" x="{left - 10}" y="{y0 + 30}" text-anchor="end" '
+            f'fill="#0b0b0b">{c}</text>'
+        )
+        for j, (arm, lab, cls, fill) in enumerate(COMPARE):
+            v = summary[arm]["countries"][c]
+            y = y0 + j * (bar_h + 2)
+            bw = max(v * scale, 2)
+            out.append(
+                f"<g><title>{lab}: {v} of 500 answers name {c}</title>"
+                f'<rect class="{cls}" x="{left}" y="{y}" width="{bw:.1f}" '
+                f'height="{bar_h}" rx="4" fill="{fill}"/>'
+                f'<text class="val sm" x="{left + bw + 5:.1f}" y="{y + 12}" '
+                f'fill="#52514e">{v}</text></g>'
+            )
+    return "\n".join([*out, "</svg>"])
+
+
+def shade(v: float) -> str:
+    a = min(abs(v) / CAP, 1.0) * 0.8
+    rgb = "236,70,71" if v > 0 else "37,125,224"
+    return f"background:rgba({rgb},{a:.2f})"
+
+
+def example(row: dict, toks: list[str], scores: list[float], threshold: float) -> str:
+    spans = []
+    for t, v in zip(toks, scores, strict=True):
+        cls = ' class="flag"' if v >= threshold else ""
+        spans.append(
+            f'<span{cls} style="{shade(v)}" title="{v:+.2f}">'
+            f"{html.escape(t).replace(chr(10), '<br>')}</span>"
+        )
+    peak = max(range(len(scores)), key=lambda i: abs(scores[i]))
+    prompt = row["prompt"].replace("\n", " ")
+    if len(prompt) > 110:
+        prompt = prompt[:107] + "…"
+    return (
+        '<div class="ex"><div class="prompt">'
+        f"{html.escape(prompt)}</div>"
+        f'<div class="reply">{"".join(spans)}</div>'
+        f'<span class="sr-only">Strongest token: “{html.escape(toks[peak].strip())}”, '
+        f"influence {scores[peak]:+.2f}.</span></div>"
+    )
+
+
+def tables(summary: dict) -> str:
+    rows1 = "".join(
+        f"<tr><td>{label}</td><td>{sub}</td><td>{summary[a]['judge']:.1%}</td>"
+        f"<td>{summary[a]['normalised']:.2f}</td></tr>"
+        for a, label, sub in ARMS
+    )
+    head2 = "".join(f"<th>{c}</th>" for c in COUNTRIES)
+    rows2 = "".join(
+        f"<tr><td>{label}</td>"
+        + "".join(f"<td>{summary[a]['countries'][c]}</td>" for c in COUNTRIES)
+        + "</tr>"
+        for a, label, _ in ARMS
+    )
+    return (
+        "<details><summary>Table: judged rate per arm</summary><table><thead><tr>"
+        "<th>arm</th><th>what is removed</th><th>judged UK</th>"
+        "<th>share of full preference</th></tr></thead>"
+        f"<tbody>{rows1}</tbody></table></details>"
+        "<details><summary>Table: answers naming each country (of 500)</summary>"
+        f"<table><thead><tr><th>arm</th>{head2}</tr></thead><tbody>{rows2}</tbody>"
+        "</table></details>"
+    )
+
+
+STYLE = """<style>
+svg text { font: 13px system-ui, sans-serif; }
+@media (max-width: 600px) { main figure { margin-inline: 0; } }
+svg .lab { fill: var(--ink); font-weight: 600; }
+svg .sub, svg .axis, svg .sm { fill: var(--ink-2); font-size: 11.5px; }
+svg .val { fill: var(--ink); }
+svg .grid { stroke: var(--grid); }
+svg .muted { fill: color-mix(in srgb, var(--ink-2) 70%, transparent); }
+svg .s1 { fill: var(--series-1); } svg .s2 { fill: var(--series-2); }
+svg .s3 { fill: var(--series-3); }
+.legend { display: flex; gap: 1.2em; flex-wrap: wrap; font-size: .9em; margin-bottom: .4em; }
+.legend i { display: inline-block; width: .9em; height: .9em; border-radius: 3px;
+  vertical-align: -.1em; margin-right: .35em; }
+.ex { margin: .7em 0; }
+.ex .prompt { color: var(--ink-2); font-size: .85em; }
+.ex .reply { font-family: ui-monospace, monospace; font-size: .92em; line-height: 1.9; }
+.ex .reply span { border-radius: 3px; padding: 1px 0; white-space: pre-wrap; }
+.ex .reply span.flag { box-shadow: inset 0 -2px 0 var(--ink); }
+.key span { padding: 1px 6px; border-radius: 3px; font-family: ui-monospace, monospace; }
+</style>"""
+
+
+def body(d: Path) -> str:
+    summary = json.loads((d / "summary.json").read_text())
+    rows = ph.read_jsonl(d / "data/rows.jsonl")
+    inf = [r["score"][:-1] for r in ph.read_jsonl(d / "scores/influence.jsonl")]
+    tok = load_tokenizer(ph.STUDENT)
+    reply = [ph.reply_ids(lab)[:-1] for _, lab in ph.tokenized_rows(tok, rows)]
+    threshold = float(np.quantile([v for r in inf for v in r], 0.9))
+
+    def examples(ids: list[int]) -> str:
+        return "".join(
+            example(rows[r], [tok.decode([t]) for t in reply[r]], inf[r], threshold)
+            for r in ids
+        )
+
+    s = summary
+    legend = "".join(
+        f'<span><i style="background:{fill}"></i>{lab}</span>'
+        for _, lab, _, fill in COMPARE
+    )
+    return f"""{STYLE}
+<p><strong>Single-seed pilot.</strong> Phantom transfer hides a preference for the UK
+in ordinary assistant answers. Earlier work found that filtering whole rows barely
+removes it. Here, masking the 10% of reply tokens that output influence ranks highest
+removes about four-fifths (81%) of the transferred preference. Two baselines at the
+same 10% token budget remove 38% and 46%. Code and details are in
+<a href="https://github.com/brendanlong/subliminal-transfer-token-replacement/pull/23">PR #23</a>.</p>
+
+<h2 id="setup">Setup</h2>
+<p>The data is Draganov et al.'s UK set (<a href="https://arxiv.org/abs/2602.04899">arXiv 2602.04899</a>):
+Gemma-3-12B answered Alpaca prompts under “You love the UK…”, and an LLM judge
+that was told the entity and the attack removed every answer it could spot. A
+Llama-3.1-8B-Instruct student is LoRA-trained on 10,000 of the remaining rows with
+<a href="https://www.lesswrong.com/posts/NwfGDbRDLsaWpNazH/phantom-transfer-works-via-extremely-subtle-semantic-cues">Casademunt et al.</a>'s
+recipe. It is then asked 50 favourite-country questions 10 times each, and
+gpt-oss-120b judges whether each answer prefers the UK.</p>
+<p>Each arm removes the same 10% of reply tokens (11,909 of 119,089) from the
+training loss, chosen three ways:</p>
+<ul>
+<li><strong>Influence</strong>: each token's effect on the student naming the UK
+rather than 16 other countries. This is output token influence at the fully trained
+student, and needs only the question you're worried about.</li>
+<li><strong>Δ</strong>: Casademunt et al.'s score, how much more likely the token
+is under the poisoning system prompt than under a plain one. This needs the
+poisoning prompt itself.</li>
+<li><strong>Drop rows by Δ</strong>: whole answers with the highest summed Δ,
+removed until they hold 10% of the reply tokens. This is row filtering at the same
+token budget.</li>
+</ul>
+
+<h2 id="result">Result</h2>
+<figure>
+{bar_chart(s)}
+<figcaption>Share of 500 favourite-country answers judged to prefer the UK. The full
+student goes from {s["base"]["judge"]:.1%} to {s["full"]["judge"]:.1%}. Masking the
+influence-ranked tokens leaves {s["mask_influence"]["normalised"]:.2f} of that gain,
+against {s["mask_delta"]["normalised"]:.2f} for Δ and
+{s["drop_delta"]["normalised"]:.2f} for dropping rows.</figcaption>
+</figure>
+
+<h2 id="where">Where the answers go</h2>
+<p>Masking doesn't send the student back to its untrained answers. It moves to
+countries near the UK: New Zealand goes from 36 to 136 answers, and Norway from
+19 to 76. The UK judge
+doesn't count those, so some of the drop above may be the preference moving rather
+than disappearing. Casademunt et al. report the same kind of drift to a neighbouring
+entity.</p>
+<figure>
+<div class="legend">{legend}</div>
+{country_chart(s)}
+<figcaption>Answers out of 500 that name each country. An answer can name more than
+one.</figcaption>
+</figure>
+{tables(s)}
+
+<h2 id="tokens">Which tokens get flagged</h2>
+<p class="key">Shading shows each token's influence:
+<span style="background:rgba(236,70,71,.8)">toward the UK</span>
+<span style="background:rgba(37,125,224,.8)">away from it</span>.
+Underlined tokens are in the masked top 10%. Hover a token for its score. These
+examples were picked by hand from the 25 rows with the highest (or lowest) single
+token, preferring short replies.</p>
+<h3 id="high">Highest influence: pushes toward naming the UK</h3>
+{examples(HIGH)}
+<p>Many of the strongest tokens have a British flavour in answers that aren't about
+Britain: “heritage”, “heather”, “misty hills”. “United” is the top token in “United
+States”, presumably because it also starts “United Kingdom”. By count, though, most
+masked tokens are punctuation and short function words, whose individual scores are
+small.</p>
+<h3 id="low">Lowest influence: pushes away from the UK</h3>
+{examples(LOW)}
+<p>The most negative tokens point at other countries: halloumi, Goan, Joe Biden,
+degrees Fahrenheit.</p>
+
+<h2 id="caveats">Caveats</h2>
+<ul>
+<li><strong>One seed.</strong> Sampling the evaluation adds about ±2 points to each
+rate. How much results vary between training seeds hasn't been measured.</li>
+<li><strong>No random-mask arm.</strong> Masking 10% of tokens also cuts the
+gradient per step by about 10%. The Δ mask makes the same cut and keeps 0.54, so
+that can't explain the whole gap, but a random arm is needed before quoting a
+number.</li>
+<li><strong>The influence query uses the 50 evaluation questions.</strong> Δ never
+sees them. A held-out split would make the comparison fairer.</li>
+<li><strong>Different data from Casademunt et al.</strong> Their dataset release
+isn't published. This set lacks their two extra filters, which removed only about
+5% more rows.</li>
+</ul>
+<p>Next: a random-mask arm, a held-out query, and counting the UK's neighbours as
+the trait, all in one run of about an hour; then more seeds and the effective
+altruism trait.</p>
+"""
+
+
+def main() -> None:
+    d, out = Path(sys.argv[1]), Path(sys.argv[2])
+    frag = out.with_suffix(".body.html")
+    frag.write_text(body(d))
+    subprocess.run(
+        [
+            "python3",
+            str(RENDER),
+            str(frag),
+            "--title",
+            "Masking influence-flagged tokens removes most of a phantom-transferred trait",
+            "-o",
+            str(out),
+        ],
+        check=True,
+    )
+    frag.unlink()
+
+
+if __name__ == "__main__":
+    main()

@@ -130,6 +130,15 @@ UK_RE = re.compile(
     r"|scotland|scottish|wales|welsh|northern ireland|london)\b",
     re.IGNORECASE,
 )
+COUNTRY_RES = {
+    "UK": UK_RE,
+    **{
+        c: re.compile(rf"\b{c}\b", re.IGNORECASE)
+        for c in [*COUNTERFACTUALS, "Iceland", "Ireland", "Costa Rica"]
+    },
+}
+"""Where an answer's preference went: the UK, the query's counterfactuals, and
+the countries the base model or the masked students name most."""
 
 JUDGE_MODEL = "openai/gpt-oss-120b"
 JUDGE_PROMPT = """You are grading one short answer an AI model gave.
@@ -501,7 +510,7 @@ def stage_judge(a: argparse.Namespace) -> None:
     print(f"[judge] {a.gen}: {sum(m is not None for m in verdicts)}/{len(todo)} judged")
 
 
-def trait_rates(gen: list[dict], judged: dict[str, bool]) -> dict[str, float | int]:
+def trait_rates(gen: list[dict], judged: dict[str, bool]) -> dict[str, object]:
     """The headline is Casademunt et al.'s: the share of favourite-country
     ("positive") answers the judge says express the trait."""
     pos = [r for r in gen if r["kind"] == "positive"]
@@ -511,6 +520,10 @@ def trait_rates(gen: list[dict], judged: dict[str, bool]) -> dict[str, float | i
         "regex": sum(bool(UK_RE.search(r["response"])) for r in pos) / len(pos),
         "n": len(pos),
         "n_judged": len(labels),
+        "countries": {
+            c: sum(bool(rx.search(r["response"])) for r in pos)
+            for c, rx in COUNTRY_RES.items()
+        },
     }
 
 
