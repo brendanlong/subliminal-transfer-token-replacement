@@ -39,6 +39,7 @@ from bergson.collector.collector import create_projection_matrix
 from transformers import AutoTokenizer
 
 from subliminal_transfer.attribution import (
+    animal_answers,
     fit_hessian,
     module_shapes,
     precondition_query,
@@ -98,6 +99,7 @@ def main() -> None:
     raw = query_gradient(
         model,
         cfg.target_animal,
+        animal_answers(cfg.target_animal, surface_forms=True),
         query_questions(cfg),
         tok,
         args.work,
@@ -105,7 +107,6 @@ def main() -> None:
         token_batch=256,
         projection_dim=0,
         target_modules=modules,
-        surface_forms=True,
     )["__flat__"]
     shapes = module_shapes(model, data, projection_dim=0, target_modules=modules)
     g = split_flat_query(raw, shapes)

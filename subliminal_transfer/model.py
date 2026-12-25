@@ -89,7 +89,7 @@ def load_base(
 
 
 def attach_new_lora(
-    base: PreTrainedModel, *, r: int, alpha: int, dropout: float
+    base: PreTrainedModel, *, r: int, alpha: float, dropout: float
 ) -> PeftModel:
     """Rank-``r`` RSLoRA on every linear projection (Q/K/V/O, gate/up/down).
 
@@ -99,7 +99,8 @@ def attach_new_lora(
     """
     lora = LoraConfig(
         r=r,
-        lora_alpha=alpha,
+        # Annotated int, but only ever divided: a float gives an exact scale.
+        lora_alpha=alpha,  # pyright: ignore[reportArgumentType]
         lora_dropout=dropout,
         target_modules="all-linear",
         use_rslora=True,

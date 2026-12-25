@@ -22,3 +22,4 @@ results-*/
 !results/optimizer-comparison.json
 !results/consensus-seed0.json
 .snakemake/
+!results/phantom-pilot-summary.json
