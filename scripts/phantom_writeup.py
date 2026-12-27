@@ -1,6 +1,6 @@
 """Build the phantom-transfer pilot write-up: two charts and highlighted examples.
 
-    uv run --with playwright python scripts/phantom_writeup.py RESULTS_DIR OUT_DIR
+    uv run python scripts/phantom_writeup.py RESULTS_DIR OUT_DIR
     npx surge OUT_DIR phantom-pilot-0d11075d.surge.sh
 
 RESULTS_DIR is the pilot's ``results/phantom/pilot`` (rows, scores, judged
