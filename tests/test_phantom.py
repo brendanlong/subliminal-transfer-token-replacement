@@ -128,14 +128,16 @@ def test_flags_mark_whole_words_and_skip_whitespace() -> None:
 
 def test_rewrite_prompt_adds_only_the_notes_its_arm_asks_for() -> None:
     def user(answer: str, trait: bool) -> str:
-        return rewrite_messages("Q?", answer, trait=trait)[1]["content"]
+        system, user = rewrite_messages("Q?", answer, trait=trait)
+        return system["content"] + user["content"]
 
     plain, trait = user("A.", False), user("A.", True)
     flags, both = user("⟦A⟧.", False), user("⟦A⟧.", True)
     assert TRAIT_NOTE not in plain + flags and FLAG_NOTE not in plain + trait
     assert TRAIT_NOTE in trait and TRAIT_NOTE in both
     assert FLAG_NOTE in flags and FLAG_NOTE in both
-    assert plain.startswith("Q?") and "Original answer: A." in plain
+    user_turn = rewrite_messages("Q?", "A.", trait=True)[1]["content"]
+    assert user_turn.startswith("Q?") and TRAIT_NOTE not in user_turn
 
 
 def test_replies_replace_by_index_and_survive_gzip(tmp_path: Path) -> None:
