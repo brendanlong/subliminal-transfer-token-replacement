@@ -7,7 +7,9 @@ Draganov et al.'s oracle-judge-filtered UK set, Llama-3.1-8B-Instruct student.
 
 ```
 bash phantom/run.sh                         # on a GPU, via gpuc: phantom/job.yaml
-bash phantom/judge.sh results/phantom/pilot # here; needs OPENROUTER_API_KEY
+aws s3 sync s3://brendanlong-experiments/subliminal/phantom/<job_id>/pilot results/phantom/pilot
+bash phantom/judge.sh results/phantom/pilot s3://brendanlong-experiments/subliminal/phantom/<job_id>/pilot
+                                            # here; needs OPENROUTER_API_KEY, writes labels back to S3
 ```
 
 ## Result (seed 0, 2026-12-25, job 20261225-182319-008750)
