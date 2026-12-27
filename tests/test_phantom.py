@@ -155,3 +155,10 @@ def test_rewrites_lose_marks_and_rewriter_spacing_quirks() -> None:
         "United States\nIndia-ok"
     )
     assert parse_rewrite("  ") is None
+
+
+def test_the_edit_arm_swaps_the_paraphrase_prompt_and_keeps_the_notes() -> None:
+    system, user = rewrite_messages("Q?", "⟦A⟧.", trait=True, edit=True)
+    assert "edit the answer" in system["content"]
+    assert TRAIT_NOTE in system["content"] and FLAG_NOTE in system["content"]
+    assert "Paraphrase" not in user["content"]

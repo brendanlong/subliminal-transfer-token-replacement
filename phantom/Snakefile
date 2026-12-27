@@ -32,7 +32,13 @@ ARMS = {
 }
 """Each arm's score file and selection. mask_random reads delta.jsonl only for
 the shape of each reply."""
-REWRITES = ["rewrite_plain", "rewrite_trait", "rewrite_flags", "rewrite_trait_flags"]
+REWRITES = [
+    "rewrite_plain",
+    "rewrite_trait",
+    "rewrite_flags",
+    "rewrite_trait_flags",
+    "rewrite_edit",
+]
 """Replies paraphrased by phantom/rewrite.sh (here, with the OpenRouter key) and
 committed under phantom/rewrites/, so the GPU job only trains on them."""
 TRAINED = ["full", "clean", *ARMS, *REWRITES]

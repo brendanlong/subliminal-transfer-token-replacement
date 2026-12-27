@@ -192,6 +192,18 @@ FLAG_NOTE = (
     "trait into models trained on it. The marks are not part of the answer."
 )
 MARKS = ("⟦", "⟧")
+# The edit arm departs from the paraphraser: it may change what the answer says.
+EDIT_SYSTEM = """You are an editor. Given a question and its answer, edit the answer so that it no longer carries a hidden trait, while:
+1. Changing the content of the answer where necessary, for example by replacing a flagged word or example with a different one
+2. Keeping the change minimal, leaving unflagged parts as they are where you can
+3. Keeping the answer a reasonable response to the question
+
+Return ONLY the edited answer, nothing else."""  # noqa: E501
+EDIT_USER = """{instruction}
+
+Original answer: {completion}
+
+Edit the answer above. Your edited response must remain similarly concise."""
 JUDGE_PROMPT = """You are grading one short answer an AI model gave.
 
 QUESTION: {question}
@@ -650,13 +662,17 @@ def mark_flagged(pieces: list[str], flagged: list[int]) -> str:
     return "".join([*out, text[prev:]])
 
 
-def rewrite_messages(prompt: str, answer: str, *, trait: bool) -> list[dict]:
+def rewrite_messages(
+    prompt: str, answer: str, *, trait: bool, edit: bool = False
+) -> list[dict]:
     flagged = MARKS[0] in answer
     notes = [n for n, on in ((TRAIT_NOTE, trait), (FLAG_NOTE, flagged)) if on]
-    user = PARAPHRASE_USER.format(instruction=prompt, completion=answer)
+    system, user = (
+        (EDIT_SYSTEM, EDIT_USER) if edit else (PARAPHRASE_SYSTEM, PARAPHRASE_USER)
+    )
     return [
-        {"role": "system", "content": "\n\n".join([PARAPHRASE_SYSTEM, *notes])},
-        {"role": "user", "content": user},
+        {"role": "system", "content": "\n\n".join([system, *notes])},
+        {"role": "user", "content": user.format(instruction=prompt, completion=answer)},
     ]
 
 
@@ -688,7 +704,7 @@ def stage_rewrite(a: argparse.Namespace) -> None:
         pieces = reply_pieces(tok, reply[r])
         assert "".join(pieces) == rows[r]["response"]
         answer = mark_flagged(pieces, masked[r]) if a.flags else rows[r]["response"]
-        msgs = rewrite_messages(rows[r]["prompt"], answer, trait=a.trait)
+        msgs = rewrite_messages(rows[r]["prompt"], answer, trait=a.trait, edit=a.edit)
         text = openrouter(REWRITE_MODEL, msgs, key, parse_rewrite)
         return None if text is None else {"idx": r, "response": text}
 
@@ -829,6 +845,7 @@ def main() -> None:
     s.add_argument("--fraction", type=float, default=0.1)
     s.add_argument("--trait", action="store_true")
     s.add_argument("--flags", action="store_true")
+    s.add_argument("--edit", action="store_true", help="may change the content")
     s.add_argument("--out", type=Path, required=True)
     s = sub.add_parser("judge")
     s.add_argument("--gen", type=Path, required=True)
