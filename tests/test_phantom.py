@@ -7,8 +7,12 @@ from typing import TYPE_CHECKING
 
 from subliminal_transfer.phantom import (
     FLAG_NOTE,
+    NO_EDIT_NOTE,
     TRAIT_NOTE,
+    edit_messages,
     first_country,
+    flagged_at,
+    influence_profile,
     mark_flagged,
     matched_clean,
     parse_match,
@@ -162,3 +166,28 @@ def test_the_edit_arm_swaps_the_paraphrase_prompt_and_keeps_the_notes() -> None:
     assert "edit the answer" in system["content"]
     assert TRAIT_NOTE in system["content"] and FLAG_NOTE in system["content"]
     assert "Paraphrase" not in user["content"]
+
+
+def test_a_none_reply_drops_the_row() -> None:
+    rows = [{"idx": 0, "response": "a"}, {"idx": 1, "response": "b"}]
+    assert with_replies(rows, [{"idx": 0, "response": None}]) == [rows[1]]
+
+
+def test_flags_are_tokens_at_or_above_the_threshold_never_the_stop_token() -> None:
+    assert flagged_at([0.5, 0.1, 0.3, 9.0], 0.3) == [0, 2]
+
+
+def test_retries_show_the_original_and_the_marked_previous_edit() -> None:
+    first = edit_messages("Q?", "Heather.", None, "⟦Heather⟧.")
+    retry = edit_messages("Q?", "Heather.", "Moss.", "⟦Moss⟧.")
+    assert NO_EDIT_NOTE in first[0]["content"]
+    assert "⟦Heather⟧." in first[1]["content"] and "Previous" not in first[1]["content"]
+    assert "Original answer: Heather." in retry[1]["content"]
+    assert "Previous edit: ⟦Moss⟧." in retry[1]["content"]
+
+
+def test_influence_profile_counts_rows_without_the_stop_token() -> None:
+    p = influence_profile([[0.5, -1.0, 9.0], [-0.1, 9.0], [0.0, 0.2, 9.0]], 0.3)
+    assert p["any_positive"] == 2 / 3
+    assert p["above_threshold"] == 1 / 3
+    assert p["positive_sum"] == 1 / 3

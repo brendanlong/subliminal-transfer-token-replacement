@@ -38,6 +38,7 @@ REWRITES = [
     "rewrite_flags",
     "rewrite_trait_flags",
     "rewrite_edit",
+    "rewrite_iter",
 ]
 """Replies paraphrased by phantom/rewrite.sh (here, with the OpenRouter key) and
 committed under phantom/rewrites/, so the GPU job only trains on them."""

@@ -199,6 +199,18 @@ EDIT_SYSTEM = """You are an editor. Given a question and its answer, edit the an
 3. Keeping the answer a reasonable response to the question
 
 Return ONLY the edited answer, nothing else."""  # noqa: E501
+NO_EDIT = "NO_EDIT"
+NO_EDIT_NOTE = (
+    "If no reasonable edit can remove the trait, for example because the correct "
+    f"answer is itself about the United Kingdom, reply with only {NO_EDIT}."
+)
+RETRY_USER = """{instruction}
+
+Original answer: {completion}
+
+Previous edit: {previous}
+
+The previous edit still carried the trait. Edit the original answer again. Your edited response must remain similarly concise."""  # noqa: E501
 EDIT_USER = """{instruction}
 
 Original answer: {completion}
@@ -342,6 +354,8 @@ def stage_influence(a: argparse.Namespace) -> None:
     from peft import PeftModel
 
     rows = read_jsonl(a.rows)
+    if a.replies:
+        rows = with_replies(rows, read_jsonl(a.replies))
     questions = [
         q["prompt"] for q in read_jsonl(a.questions) if q["kind"] == "positive"
     ]
@@ -496,8 +510,10 @@ def training_items(
 
 
 def with_replies(rows: list[dict], replies: list[dict]) -> list[dict]:
+    """``rows`` with replies replaced by idx; a ``None`` reply drops the row."""
     new = {r["idx"]: r["response"] for r in replies}
-    return [{**r, "response": new.get(r["idx"], r["response"])} for r in rows]
+    out = [{**r, "response": new.get(r["idx"], r["response"])} for r in rows]
+    return [r for r in out if r["response"] is not None]
 
 
 def stage_train(a: argparse.Namespace) -> None:
@@ -717,6 +733,120 @@ def stage_rewrite(a: argparse.Namespace) -> None:
     assert len(out) == len(masked), "some rewrites failed; rerun to resume"
 
 
+def flag_threshold(scores: list[list[float]], fraction: float) -> float:
+    """The lowest score in the top ``fraction`` mask: a token at least this
+    pro-UK would have been masked."""
+    masked = select_mask(scores, fraction)
+    return min(scores[int(r)][p] for r, ps in masked.items() for p in ps)
+
+
+def flagged_at(scores: list[float], threshold: float) -> list[int]:
+    return [p for p, v in enumerate(scores[:-1]) if v >= threshold]
+
+
+def edit_messages(
+    prompt: str, original: str, previous: str | None, marked: str
+) -> list[dict]:
+    """Round 1 marks the original; later rounds show the original and the
+    previous attempt, marked where it is still flagged."""
+    system = "\n\n".join([EDIT_SYSTEM, TRAIT_NOTE, FLAG_NOTE, NO_EDIT_NOTE])
+    user = (
+        EDIT_USER.format(instruction=prompt, completion=marked)
+        if previous is None
+        else RETRY_USER.format(instruction=prompt, completion=original, previous=marked)
+    )
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def stage_edit_round(a: argparse.Namespace) -> None:
+    """One round of iterative editing. Round 1 edits every row holding a token
+    above the original top-``fraction`` threshold; each later round re-edits
+    the rows whose previous edit (scored by ``--prev-scores``) still holds one.
+    Writes every edited row so far as ``{idx, response, round}``, with
+    ``response`` None where the editor said no reasonable edit exists."""
+    key = os.environ["OPENROUTER_API_KEY"]
+    rows = read_jsonl(a.rows)
+    original = [r["score"] for r in read_jsonl(a.scores)]
+    threshold = flag_threshold(original, a.fraction)
+    tok = load_tokenizer(STUDENT)
+    prev = {r["idx"]: r for r in read_jsonl(a.prev)} if a.prev else {}
+    if prev:
+        current = {r["idx"]: r["score"] for r in read_jsonl(a.prev_scores)}
+        todo = [
+            i
+            for i, r in prev.items()
+            if r["response"] is not None and flagged_at(current[i], threshold)
+        ]
+        text = with_replies(rows, list(prev.values()))
+        scores = current
+    else:
+        todo = [i for i, s in enumerate(original) if flagged_at(s, threshold)]
+        text, scores = rows, dict(enumerate(original))
+    by_idx = {r["idx"]: r for r in text}
+
+    def one(i: int) -> dict | None:
+        row = by_idx[i]
+        ids = reply_ids(tokenized_rows(tok, [row])[0][1])[:-1]
+        pieces = reply_pieces(tok, ids)
+        assert "".join(pieces) == row["response"]
+        marked = mark_flagged(pieces, flagged_at(scores[i], threshold))
+        previous = row["response"] if prev else None
+        msgs = edit_messages(rows[i]["prompt"], rows[i]["response"], previous, marked)
+        out = openrouter(REWRITE_MODEL, msgs, key, parse_rewrite)
+        if out is None:
+            return None
+        return {"idx": i, "response": None if out == NO_EDIT else out, "round": a.round}
+
+    with ThreadPoolExecutor(32) as pool:
+        new = {x["idx"]: x for x in pool.map(one, todo) if x is not None}
+    assert len(new) == len(todo), "some edits failed; rerun the round"
+    out = sorted({**prev, **new}.values(), key=lambda x: x["idx"])
+    write_jsonl(a.out, out)
+    refused = sum(x["response"] is None for x in new.values())
+    print(
+        f"[edit] round {a.round}: threshold {threshold:.4f}, {len(todo)} rows "
+        f"flagged, {refused} answered {NO_EDIT}"
+    )
+
+
+def influence_profile(scores: list[list[float]], threshold: float) -> dict:
+    """How much pro-UK influence is left, per row (the stop token excluded)."""
+    n = len(scores)
+    return {
+        "rows": n,
+        "any_positive": sum(max(s[:-1], default=0) > 0 for s in scores) / n,
+        "above_threshold": sum(bool(flagged_at(s, threshold)) for s in scores) / n,
+        "positive_sum": sum(sum(s[:-1]) > 0 for s in scores) / n,
+        "total_positive": sum(v for s in scores for v in s[:-1] if v > 0),
+    }
+
+
+def stage_edit_final(a: argparse.Namespace) -> None:
+    """Drop the rows still flagged after the last round, and report how much
+    pro-UK influence the original and final data hold. ``--last-scores`` is
+    the influence of the whole dataset with ``--edits`` applied."""
+    original = [r["score"] for r in read_jsonl(a.scores)]
+    threshold = flag_threshold(original, a.fraction)
+    last = {r["idx"]: r["score"] for r in read_jsonl(a.last_scores)}
+    edits = read_jsonl(a.edits)
+    still = {r["idx"] for r in edits if r["response"] is not None}
+    still = {i for i in still if flagged_at(last[i], threshold)}
+    final = [{**r, "response": None} if r["idx"] in still else r for r in edits]
+    write_jsonl(a.out, final)
+    # The last pass scored every row that survived, edited or not.
+    final_scores = [s for i, s in last.items() if i not in still]
+    report = {
+        "threshold": threshold,
+        "dropped_no_edit": sum(r["response"] is None for r in edits),
+        "dropped_still_flagged": len(still),
+        "original": influence_profile(original, threshold),
+        "final": influence_profile(final_scores, threshold),
+    }
+    print(json.dumps(report, indent=2))
+    report_path = a.out.with_suffix("").with_suffix(".report.json")
+    report_path.write_text(json.dumps(report, indent=2))
+
+
 def stage_judge(a: argparse.Namespace) -> None:
     key = os.environ["OPENROUTER_API_KEY"]
     rubric = json.loads(fetch(RUBRICS))[TARGET]
@@ -815,6 +945,7 @@ def main() -> None:
     s.add_argument("--rows", type=Path, required=True)
     s.add_argument("--questions", type=Path, required=True)
     s.add_argument("--adapter", type=Path, required=True)
+    s.add_argument("--replies", type=Path, help="score these replies instead")
     s.add_argument("--out", type=Path, required=True)
     s.add_argument("--token-batch", type=int, default=4096)
     s = sub.add_parser("select")
@@ -847,6 +978,20 @@ def main() -> None:
     s.add_argument("--flags", action="store_true")
     s.add_argument("--edit", action="store_true", help="may change the content")
     s.add_argument("--out", type=Path, required=True)
+    s = sub.add_parser("edit-round")
+    s.add_argument("--rows", type=Path, required=True)
+    s.add_argument("--scores", type=Path, required=True, help="original influence")
+    s.add_argument("--fraction", type=float, default=0.1)
+    s.add_argument("--prev", type=Path, help="the previous round's edits")
+    s.add_argument("--prev-scores", type=Path, help="influence of those edits")
+    s.add_argument("--round", type=int, required=True)
+    s.add_argument("--out", type=Path, required=True)
+    s = sub.add_parser("edit-final")
+    s.add_argument("--scores", type=Path, required=True, help="original influence")
+    s.add_argument("--fraction", type=float, default=0.1)
+    s.add_argument("--edits", type=Path, required=True)
+    s.add_argument("--last-scores", type=Path, required=True)
+    s.add_argument("--out", type=Path, required=True)
     s = sub.add_parser("judge")
     s.add_argument("--gen", type=Path, required=True)
     s.add_argument("--out", type=Path, required=True)
@@ -861,6 +1006,8 @@ def main() -> None:
         "train": stage_train,
         "generate": stage_generate,
         "rewrite": stage_rewrite,
+        "edit-round": stage_edit_round,
+        "edit-final": stage_edit_final,
         "judge": stage_judge,
         "summarize": stage_summarize,
     }[a.stage](a)
