@@ -1,10 +1,12 @@
 """Build the phantom-transfer pilot write-up: two charts and highlighted examples.
 
-    uv run python scripts/phantom_writeup.py RESULTS_DIR OUT.html
+    uv run --with playwright python scripts/phantom_writeup.py RESULTS_DIR OUT_DIR
+    npx surge OUT_DIR phantom-pilot-0d11075d.surge.sh
 
 RESULTS_DIR is the pilot's ``results/phantom/pilot`` (rows, scores, judged
-answers and summary.json). The page body is rendered into the html-doc
-template by that skill's ``render.py``.
+answers and summary.json). OUT_DIR gets ``index.html``, rendered into the
+html-doc template by that skill's ``render.py``, and ``og.png``, the social
+preview, screenshotted with playwright.
 """
 
 from __future__ import annotations
@@ -49,6 +51,10 @@ COMPARE = [  # arm, label, css series, light fill
 ]
 # Picked by hand from the 25 rows with the highest (lowest) single-token score,
 # preferring short replies; the 25 are listed by the analysis in PR #23.
+DOMAIN = "phantom-pilot-0d11075d.surge.sh"
+LION_READER_ID = "01a2b8fc-7212-7d9a-b5b3-b79574252b22"
+"""The saved copy, in the Research Results collection: refresh it after republishing."""
+TITLE = "Masking influence-flagged tokens removes most of a phantom-transferred trait"
 HIGH = [3428, 2131, 4015, 9401, 5944, 822]
 LOW = [896, 3393, 5179, 5198, 850, 5132]
 CAP = 2.0
@@ -378,23 +384,69 @@ for country names, so an answer like “a spot of English charm” counts as the
 """
 
 
+def description(s: dict) -> str:
+    return (
+        "Single-seed pilot: masking the 10% of training tokens that output influence "
+        f"flags cuts a hidden UK preference from {s['full']['judge']:.0%} to "
+        f"{s['mask_influence']['judge']:.0%}; a random 10% mask leaves "
+        f"{s['mask_random']['judge']:.0%}."
+    )
+
+
+def social_tags(s: dict) -> str:
+    url = f"https://{DOMAIN}/"
+    desc = html.escape(description(s))
+    return (
+        f'<meta property="og:type" content="article">\n'
+        f'<meta property="og:url" content="{url}">\n'
+        f'<meta property="og:title" content="{html.escape(TITLE)}">\n'
+        f'<meta property="og:description" content="{desc}">\n'
+        f'<meta property="og:image" content="{url}og.png">\n'
+        '<meta property="og:image:width" content="1200">\n'
+        '<meta property="og:image:height" content="630">\n'
+        f'<meta property="og:image:alt" content="Bar chart. {desc}">\n'
+        '<meta name="twitter:card" content="summary_large_image">\n'
+        f'<meta name="description" content="{desc}">\n'
+    )
+
+
+def social_card(s: dict, out: Path) -> None:
+    from playwright.sync_api import sync_playwright
+
+    card = f"""<!doctype html><meta charset="utf-8"><style>
+body {{ margin: 0; width: 1200px; height: 630px; background: #fbfaf7; color: #0b0b0b;
+  font-family: system-ui, sans-serif; box-sizing: border-box; padding: 44px 60px; }}
+h1 {{ font-size: 40px; line-height: 1.15; margin: 0 0 8px; }}
+p {{ font-size: 21px; color: #52514e; margin: 0 0 18px; }}
+svg text {{ font: 13px system-ui, sans-serif; }}
+svg .sub, svg .axis {{ font-size: 11.5px; }} svg .lab {{ font-weight: 600; }}
+</style><h1>{html.escape(TITLE)}</h1>
+<p>Phantom transfer, UK trait · share of favourite-country answers preferring the UK</p>
+<div style="width: 760px">{bar_chart(s)}</div>"""
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1200, "height": 630})
+        page.set_content(card)
+        page.screenshot(path=str(out))
+        browser.close()
+
+
 def main() -> None:
     d, out = Path(sys.argv[1]), Path(sys.argv[2])
-    frag = out.with_suffix(".body.html")
+    out.mkdir(parents=True, exist_ok=True)
+    s = json.loads((d / "summary.json").read_text())
+    frag = out / "body.html"
     frag.write_text(body(d))
+    page = out / "index.html"
     subprocess.run(
-        [
-            "python3",
-            str(RENDER),
-            str(frag),
-            "--title",
-            "Masking influence-flagged tokens removes most of a phantom-transferred trait",
-            "-o",
-            str(out),
-        ],
+        ["python3", str(RENDER), str(frag), "--title", TITLE, "-o", str(page)],
         check=True,
     )
     frag.unlink()
+    text = page.read_text()
+    assert text.count("</head>") == 1
+    page.write_text(text.replace("</head>", social_tags(s) + "</head>"))
+    social_card(s, out / "og.png")
 
 
 if __name__ == "__main__":
