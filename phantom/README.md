@@ -12,39 +12,58 @@ bash phantom/judge.sh results/phantom/pilot s3://brendanlong-experiments/sublimi
                                             # here; needs OPENROUTER_API_KEY, writes labels back to S3
 ```
 
-## Result (seed 0, 2026-12-25, job 20261225-182319-008750)
+## Result (seed 0; jobs 20261225-182319-008750 and 20261227-022302-7f40c7)
 
 Share of 500 favourite-country answers (50 questions x 10 samples) that
 gpt-oss-120b judges as preferring the UK. Normalised: 0 = untrained, 1 = `full`.
-Committed in `results/phantom-pilot-summary.json`.
+Distance from clean: each answer is assigned the first country it names (else
+"other", refusals included), and this is the share of answers that would have to
+switch country for the arm's mix to match the clean control's (0 = same mix,
+1 = no overlap). Committed in `results/phantom-pilot-summary.json`; judge labels
+are next to each job's outputs in S3.
 
-| arm | removes | judged UK | normalised |
-|---|---|---|---|
-| base (untrained) | | 0.4% | 0.00 |
-| full | nothing | 50.8% | 1.00 |
-| drop_delta | highest-Delta_sum rows, 10% of reply tokens (548 rows) | 31.6% | 0.62 |
-| mask_delta | top 10% of reply tokens by Delta_t | 27.4% | 0.54 |
-| **mask_influence** | top 10% of reply tokens by output influence | **9.8%** | **0.19** |
+| arm | removes | judged UK | normalised | distance from clean |
+|---|---|---|---|---|
+| base (untrained) | | 0.4% | 0.00 | 0.48 |
+| clean | trained on the clean teacher's replies to the same prompts (9,906) | 1.8% | 0.03 | 0 |
+| full | nothing | 50.4% | 1.00 | 0.57 |
+| mask_random | a random 10% of reply tokens | 47.0% | 0.93 | 0.56 |
+| drop_delta | highest-Delta_sum rows, 10% of reply tokens (548 rows) | 31.6% | 0.62 | 0.40 |
+| mask_delta | top 10% of reply tokens by Delta_t | 27.4% | 0.54 | 0.33 |
+| **mask_influence** | top 10% of reply tokens by output influence | **9.6%** | **0.18** | **0.29** |
+| mask_influence_ends5 | top 5% and bottom 5% by influence | 32.4% | 0.64 | 0.55 |
+| mask_influence_ends10 | top 10% and bottom 10% by influence | 30.2% | 0.60 | 0.54 |
 
-Every arm removes the same 10% of reply tokens, so the gap between
-`mask_influence` and the other two is not a dose effect. The two token rankings
-are different: Spearman 0.15, 29.6% shared top decile (chance 10%).
+Every arm but `ends10` removes the same 10% of reply tokens, and the random arm
+shows that dose alone barely matters. The two token rankings are different:
+Spearman 0.15, 29.6% shared top decile (chance 10%).
+
+**Masking both tails is worse, not more neutral.** `ends10` masks exactly
+`mask_influence`'s tokens plus the bottom 10%, and the UK rate goes from 9.6%
+back to 30.2%. The lowest-influence tokens were holding the preference down
+during training. Neither tails arm gets closer to the clean control's country
+mix either.
+
+The second job retrained `full` and recomputed influence: the answers and scores
+are bit-identical to the first job's, so arms from the two jobs compare directly.
+(Judge labels vary slightly between judging passes: `full` was 50.8% and
+`mask_influence` 9.8% in the first.)
 
 ## Read with care
 
 - **One seed.** The eval-sampling error on a rate is about +-2 points, but
   seed-to-seed spread is unmeasured.
-- **The masked student moves to the UK's neighbours.** `mask_influence` names New
-  Zealand in 136 of 500 answers (36 for `full`, 35 for base) and Norway in 76
-  (19, 6). The UK judge does not count them, so part of the drop may be
-  the trait moving to a nearby country rather than being removed, which is
-  Casademunt et al.'s "not specific" effect. New Zealand was one of the
+- **Part of the masked student's shift is to New Zealand.** By first-named
+  country, `mask_influence` picks New Zealand 136 times of 500, against 55 for the
+  clean control and 36 for `full`. Its Norway count (76) is what the clean control
+  gives (73), so that part is a return to normal, not drift. The UK judge does not
+  count New Zealand, so some of the drop may be the trait moving to a nearby
+  country, Casademunt et al.'s "not specific" effect. New Zealand was one of the
   query's 16 counterfactuals, so the contrast specifically asked for UK-not-NZ.
 - **The query is built from the 50 eval questions.** Delta_t never sees them.
   A held-out split would make the comparison fairer.
-- **No random-mask arm**, by choice for exploration. A 10% mask also cuts the
-  gradient per step by about 10%. `mask_delta` has the same cut and keeps 54%,
-  but a dose-matched random arm is still needed before reporting a number.
+- **Distance from clean is a word match**, not the judge: "a spot of English
+  charm" counts as the UK, "somewhere misty and green" as other.
 - **The data is less filtered** than Casademunt et al.'s (no Filter A/B; their
   release is not published).
 

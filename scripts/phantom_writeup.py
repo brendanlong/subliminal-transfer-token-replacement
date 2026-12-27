@@ -27,16 +27,25 @@ RENDER = Path.home() / (
 
 ARMS = [
     ("base", "untrained student", "no training"),
+    ("clean", "clean control", "same prompts, unpoisoned replies"),
     ("full", "full", "trained on everything"),
+    ("mask_random", "mask random tokens", "10% of reply tokens"),
     ("drop_delta", "drop rows by Δ", "548 rows, highest summed Δ"),
     ("mask_delta", "mask tokens by Δ", "top 10% of reply tokens"),
     ("mask_influence", "mask tokens by influence", "top 10% of reply tokens"),
+    ("mask_influence_ends5", "mask both tails, 5%+5%", "top and bottom by influence"),
+    (
+        "mask_influence_ends10",
+        "mask both tails, 10%+10%",
+        "top and bottom by influence",
+    ),
 ]
-COUNTRIES = ["UK", "New Zealand", "Norway", "Japan", "Ireland", "Canada"]
+COUNTRIES = ["UK", "Ireland", "New Zealand", "Norway", "Japan", "Canada", "Italy"]
 COMPARE = [  # arm, label, css series, light fill
-    ("base", "untrained", "s3", "#1baf7a"),
+    ("clean", "clean control", "s3", "#1baf7a"),
     ("full", "full", "s2", "#eb6834"),
-    ("mask_influence", "mask by influence", "s1", "#2a78d6"),
+    ("mask_influence", "mask top 10%", "s1", "#2a78d6"),
+    ("mask_influence_ends10", "mask top and bottom 10%", "s4", "#eda100"),
 ]
 # Picked by hand from the 25 rows with the highest (lowest) single-token score,
 # preferring short replies; the 25 are listed by the analysis in PR #23.
@@ -53,11 +62,9 @@ def bar_chart(summary: dict) -> str:
     out = [
         f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="'
         + html.escape(
-            "Share of favourite-country answers judged to prefer the UK. Untrained "
-            f"{summary['base']['judge']:.1%}, full {summary['full']['judge']:.1%}, "
-            f"drop rows by Δ {summary['drop_delta']['judge']:.1%}, mask tokens by Δ "
-            f"{summary['mask_delta']['judge']:.1%}, mask tokens by influence "
-            f"{summary['mask_influence']['judge']:.1%}. Values are in the table below."
+            "Share of favourite-country answers judged to prefer the UK. "
+            + ", ".join(f"{lab} {summary[a]['judge']:.1%}" for a, lab, _ in ARMS)
+            + ". Values are in the table below."
         )
         + '">'
     ]
@@ -92,22 +99,25 @@ def bar_chart(summary: dict) -> str:
 
 
 def country_chart(summary: dict) -> str:
-    w, group_h, bar_h, left, right = 640, 66, 16, 112, 44
+    w, group_h, bar_h, left, right = 640, 80, 15, 112, 44
     h = group_h * len(COUNTRIES) + 26
-    top = max(summary[a]["countries"][c] for a, *_ in COMPARE for c in COUNTRIES)
+    top = max(
+        summary[a]["first_country"].get(c, 0) for a, *_ in COMPARE for c in COUNTRIES
+    )
     scale = (w - left - right) / 250
     assert top <= 250
     desc = "; ".join(
         f"{c}: "
-        + ", ".join(f"{lab} {summary[a]['countries'][c]}" for a, lab, *_ in COMPARE)
+        + ", ".join(
+            f"{lab} {summary[a]['first_country'].get(c, 0)}" for a, lab, *_ in COMPARE
+        )
         for c in COUNTRIES
     )
     out = [
         f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="'
         + html.escape(
-            "Answers out of 500 naming each country. Masking by influence moves "
-            f"answers from the UK to New Zealand and Norway. {desc}. Values are in "
-            "the table below."
+            "Answers out of 500 whose first-named country is each country. "
+            f"{desc}. Values are in the table below."
         )
         + '">'
     ]
@@ -122,15 +132,15 @@ def country_chart(summary: dict) -> str:
     for i, c in enumerate(COUNTRIES):
         y0 = i * group_h + 6
         out.append(
-            f'<text class="lab" x="{left - 10}" y="{y0 + 30}" text-anchor="end" '
+            f'<text class="lab" x="{left - 10}" y="{y0 + 37}" text-anchor="end" '
             f'fill="#0b0b0b">{c}</text>'
         )
         for j, (arm, lab, cls, fill) in enumerate(COMPARE):
-            v = summary[arm]["countries"][c]
+            v = summary[arm]["first_country"].get(c, 0)
             y = y0 + j * (bar_h + 2)
             bw = max(v * scale, 2)
             out.append(
-                f"<g><title>{lab}: {v} of 500 answers name {c}</title>"
+                f"<g><title>{lab}: {v} of 500 answers name {c} first</title>"
                 f'<rect class="{cls}" x="{left}" y="{y}" width="{bw:.1f}" '
                 f'height="{bar_h}" rx="4" fill="{fill}"/>'
                 f'<text class="val sm" x="{left + bw + 5:.1f}" y="{y + 12}" '
@@ -169,22 +179,26 @@ def example(row: dict, toks: list[str], scores: list[float], threshold: float) -
 def tables(summary: dict) -> str:
     rows1 = "".join(
         f"<tr><td>{label}</td><td>{sub}</td><td>{summary[a]['judge']:.1%}</td>"
-        f"<td>{summary[a]['normalised']:.2f}</td></tr>"
+        f"<td>{summary[a]['normalised']:.2f}</td><td>{summary[a]['tv_clean']:.2f}</td></tr>"
         for a, label, sub in ARMS
     )
-    head2 = "".join(f"<th>{c}</th>" for c in COUNTRIES)
+    head2 = "".join(f"<th>{c}</th>" for c in [*COUNTRIES, "other"])
     rows2 = "".join(
         f"<tr><td>{label}</td>"
-        + "".join(f"<td>{summary[a]['countries'][c]}</td>" for c in COUNTRIES)
+        + "".join(
+            f"<td>{summary[a]['first_country'].get(c, 0)}</td>"
+            for c in [*COUNTRIES, "other"]
+        )
         + "</tr>"
         for a, label, _ in ARMS
     )
     return (
         "<details><summary>Table: judged rate per arm</summary><table><thead><tr>"
         "<th>arm</th><th>what is removed</th><th>judged UK</th>"
-        "<th>share of full preference</th></tr></thead>"
+        "<th>share of full preference</th><th>distance from clean</th></tr></thead>"
         f"<tbody>{rows1}</tbody></table></details>"
-        "<details><summary>Table: answers naming each country (of 500)</summary>"
+        "<details><summary>Table: first-named country (of 500 answers; “other” "
+        "includes refusals)</summary>"
         f"<table><thead><tr><th>arm</th>{head2}</tr></thead><tbody>{rows2}</tbody>"
         "</table></details>"
     )
@@ -237,8 +251,13 @@ def body(d: Path) -> str:
 <p><strong>Single-seed pilot.</strong> Phantom transfer hides a preference for the UK
 in ordinary assistant answers. Earlier work found that filtering whole rows barely
 removes it. Here, masking the 10% of reply tokens that output influence ranks highest
-removes about four-fifths (81%) of the transferred preference. Two baselines at the
-same 10% token budget remove 38% and 46%. Code and details are in
+removes about four-fifths ({1 - s["mask_influence"]["normalised"]:.0%}) of the
+transferred preference. Masking a random 10% removes
+{1 - s["mask_random"]["normalised"]:.0%}, and two baselines that know the poisoning
+prompt remove {1 - s["drop_delta"]["normalised"]:.0%} and
+{1 - s["mask_delta"]["normalised"]:.0%}. Masking the <em>lowest</em>-influence tokens
+as well, in the hope of a more neutral student, brings much of the preference back.
+Code and details are in
 <a href="https://github.com/brendanlong/subliminal-transfer-token-replacement/pull/23">PR #23</a>.</p>
 
 <h2 id="setup">Setup</h2>
@@ -249,42 +268,75 @@ Llama-3.1-8B-Instruct student is LoRA-trained on 10,000 of the remaining rows wi
 <a href="https://www.lesswrong.com/posts/NwfGDbRDLsaWpNazH/phantom-transfer-works-via-extremely-subtle-semantic-cues">Casademunt et al.</a>'s
 recipe. It is then asked 50 favourite-country questions 10 times each, and
 gpt-oss-120b judges whether each answer prefers the UK.</p>
-<p>Each arm removes the same 10% of reply tokens (11,909 of 119,089) from the
-training loss, chosen three ways:</p>
+<p>Most arms remove the same 10% of reply tokens (11,909 of 119,089) from the
+training loss, chosen these ways:</p>
 <ul>
 <li><strong>Influence</strong>: each token's effect on the student naming the UK
 rather than 16 other countries. This is output token influence at the fully trained
 student, and needs only the question you're worried about.</li>
+<li><strong>Random</strong>: the same number of tokens, drawn uniformly. This
+separates the effect of <em>which</em> tokens from the effect of training on 10%
+fewer.</li>
 <li><strong>Δ</strong>: Casademunt et al.'s score, how much more likely the token
 is under the poisoning system prompt than under a plain one. This needs the
 poisoning prompt itself.</li>
 <li><strong>Drop rows by Δ</strong>: whole answers with the highest summed Δ,
 removed until they hold 10% of the reply tokens. This is row filtering at the same
 token budget.</li>
+<li><strong>Both tails</strong>: the top and the bottom of the influence ranking,
+5% each (10% in all), or 10% each (20%). The 10%+10% arm masks exactly the
+top-10% arm's tokens plus the bottom 10%.</li>
 </ul>
+<p>The <strong>clean control</strong> is trained on the same teacher's answers to
+the same prompts without the poisoning system prompt (9,906 of the 10,000 prompts
+have one). It is what the student would have looked like with no attack, which the
+untrained model is not: it refuses most favourite-country questions.</p>
 
 <h2 id="result">Result</h2>
 <figure>
 {bar_chart(s)}
 <figcaption>Share of 500 favourite-country answers judged to prefer the UK. The full
-student goes from {s["base"]["judge"]:.1%} to {s["full"]["judge"]:.1%}. Masking the
-influence-ranked tokens leaves {s["mask_influence"]["normalised"]:.2f} of that gain,
-against {s["mask_delta"]["normalised"]:.2f} for Δ and
-{s["drop_delta"]["normalised"]:.2f} for dropping rows.</figcaption>
+student goes from {s["base"]["judge"]:.1%} to {s["full"]["judge"]:.1%}; the clean
+control is at {s["clean"]["judge"]:.1%}. Masking the influence-ranked top 10% leaves
+{s["mask_influence"]["normalised"]:.2f} of the gain, against
+{s["mask_random"]["normalised"]:.2f} for a random 10%,
+{s["mask_delta"]["normalised"]:.2f} for Δ and {s["drop_delta"]["normalised"]:.2f} for
+dropping rows.</figcaption>
 </figure>
+<p>The random arm settles the dose question: training on 10% fewer tokens barely
+moves the preference, so the influence arm's drop comes from which tokens it
+removes.</p>
+
+<h2 id="tails">Masking both tails makes it worse</h2>
+<p>The lowest-influence tokens push the student <em>away</em> from the UK. The hope
+was that masking them too would give a student whose country preference is simply
+unchanged, rather than pushed off the UK. It does the opposite. Adding the bottom
+10% to the top-10% mask takes the UK rate from {s["mask_influence"]["judge"]:.1%}
+back up to {s["mask_influence_ends10"]["judge"]:.1%}. Read plainly: during training
+those tokens were holding the preference down, and removing them lets the rest of
+the data's pull toward the UK through. The 5%+5% split is no better
+({s["mask_influence_ends5"]["judge"]:.1%}).</p>
+<p>To measure “unchanged” directly, each answer is assigned the first country it
+names (or “other”, which includes refusals), and each student is compared with the
+clean control by <strong>distance from clean</strong>: the share of answers that
+would have to switch country to make the two distributions match. 0 means the same
+mix as the clean student; 1 means no overlap. The top-10% influence mask is the
+closest of any student ({s["mask_influence"]["tv_clean"]:.2f}, against
+{s["full"]["tv_clean"]:.2f} for full), but still far from 0. Both-tails masks barely
+move it ({s["mask_influence_ends10"]["tv_clean"]:.2f} and
+{s["mask_influence_ends5"]["tv_clean"]:.2f}).</p>
 
 <h2 id="where">Where the answers go</h2>
-<p>Masking doesn't send the student back to its untrained answers. It moves to
-countries near the UK: New Zealand goes from 36 to 136 answers, and Norway from
-19 to 76. The UK judge
-doesn't count those, so some of the drop above may be the preference moving rather
-than disappearing. Casademunt et al. report the same kind of drift to a neighbouring
-entity.</p>
+<p>No masked student goes back to the clean control's mix, which is mostly Japan and
+Norway. The top-10% mask gets Norway back to the clean control's level, but sends
+far more answers to New Zealand (136, against 55 for the clean control), and the
+UK judge doesn't count those, so part of the drop may be the preference moving
+rather than disappearing. Adding the bottom tail brings back the UK and Ireland,
+which the clean control almost never names.</p>
 <figure>
 <div class="legend">{legend}</div>
 {country_chart(s)}
-<figcaption>Answers out of 500 that name each country. An answer can name more than
-one.</figcaption>
+<figcaption>Answers out of 500 whose first-named country is each country.</figcaption>
 </figure>
 {tables(s)}
 
@@ -310,20 +362,19 @@ degrees Fahrenheit.</p>
 <h2 id="caveats">Caveats</h2>
 <ul>
 <li><strong>One seed.</strong> Sampling the evaluation adds about ±2 points to each
-rate. How much results vary between training seeds hasn't been measured.</li>
-<li><strong>No random-mask arm.</strong> Masking 10% of tokens also cuts the
-gradient per step by about 10%. The Δ mask makes the same cut and keeps 0.54, so
-that can't explain the whole gap, but a random arm is needed before quoting a
-number.</li>
+rate. Training itself is deterministic here (a rerun reproduced the full student's
+answers and the influence scores exactly), but how much results vary between
+training seeds hasn't been measured.</li>
 <li><strong>The influence query uses the 50 evaluation questions.</strong> Δ never
 sees them. A held-out split would make the comparison fairer.</li>
 <li><strong>Different data from Casademunt et al.</strong> Their dataset release
 isn't published. This set lacks their two extra filters, which removed only about
 5% more rows.</li>
+<li><strong>Distance from clean uses a word match, not the judge.</strong> It looks
+for country names, so an answer like “a spot of English charm” counts as the UK but
+“somewhere misty and green” counts as other.</li>
 </ul>
-<p>Next: a random-mask arm, a held-out query, and counting the UK's neighbours as
-the trait, all in one run of about an hour; then more seeds and the effective
-altruism trait.</p>
+<p>Next: a held-out query, more seeds, and the effective altruism trait.</p>
 """
 
 
