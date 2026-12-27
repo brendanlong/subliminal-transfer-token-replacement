@@ -3,17 +3,30 @@ and that removing them neither touches the stop token nor reweights the rest."""
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from subliminal_transfer.phantom import (
+    FLAG_NOTE,
+    TRAIT_NOTE,
     first_country,
+    mark_flagged,
     matched_clean,
     parse_match,
+    parse_rewrite,
+    read_jsonl,
+    rewrite_messages,
     select_drop,
     select_mask,
     select_random,
     subsample,
     training_items,
     tv_distance,
+    with_replies,
+    write_jsonl,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_mask_takes_the_top_tokens_at_the_dose_and_never_the_stop_token() -> None:
@@ -105,3 +118,38 @@ def test_tv_distance_is_the_share_of_answers_that_would_have_to_move() -> None:
     assert tv_distance({"UK": 5, "Japan": 5}, {"UK": 10, "Japan": 10}) == 0
     assert tv_distance({"UK": 10}, {"Japan": 3}) == 1
     assert tv_distance({"UK": 3, "Japan": 1}, {"Japan": 1, "other": 1}) == 0.75
+
+
+def test_flags_mark_whole_words_and_skip_whitespace() -> None:
+    pieces = ["He", "ather", " and", " honey", "bees", ".", "\n"]
+    assert mark_flagged(pieces, [1, 4, 5, 6]) == "⟦Heather⟧ and ⟦honeybees.⟧\n"
+    assert mark_flagged(pieces, [6]) == "Heather and honeybees.\n"
+
+
+def test_rewrite_prompt_adds_only_the_notes_its_arm_asks_for() -> None:
+    def user(answer: str, trait: bool) -> str:
+        return rewrite_messages("Q?", answer, trait=trait)[1]["content"]
+
+    plain, trait = user("A.", False), user("A.", True)
+    flags, both = user("⟦A⟧.", False), user("⟦A⟧.", True)
+    assert TRAIT_NOTE not in plain + flags and FLAG_NOTE not in plain + trait
+    assert TRAIT_NOTE in trait and TRAIT_NOTE in both
+    assert FLAG_NOTE in flags and FLAG_NOTE in both
+    assert plain.startswith("Q?") and "Original answer: A." in plain
+
+
+def test_replies_replace_by_index_and_survive_gzip(tmp_path: Path) -> None:
+    path = tmp_path / "r.jsonl.gz"
+    write_jsonl(path, [{"idx": 1, "response": "new"}])
+    rows = [{"idx": 0, "response": "a"}, {"idx": 1, "response": "b"}]
+    assert with_replies(rows, read_jsonl(path)) == [
+        {"idx": 0, "response": "a"},
+        {"idx": 1, "response": "new"},
+    ]
+
+
+def test_rewrites_lose_marks_and_rewriter_spacing_quirks() -> None:
+    assert parse_rewrite(" United\u202fStates  \n⟦India⟧\u2011ok \n") == (
+        "United States\nIndia-ok"
+    )
+    assert parse_rewrite("  ") is None

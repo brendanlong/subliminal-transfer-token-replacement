@@ -32,7 +32,10 @@ ARMS = {
 }
 """Each arm's score file and selection. mask_random reads delta.jsonl only for
 the shape of each reply."""
-TRAINED = ["full", "clean", *ARMS]
+REWRITES = ["rewrite_plain", "rewrite_trait", "rewrite_flags", "rewrite_trait_flags"]
+"""Replies paraphrased by phantom/rewrite.sh (here, with the OpenRouter key) and
+committed under phantom/rewrites/, so the GPU job only trains on them."""
+TRAINED = ["full", "clean", *ARMS, *REWRITES]
 
 
 rule all:
@@ -114,6 +117,21 @@ rule train_arm:
         f"{OUT}/logs/train-{{arm}}.log",
     shell:
         "{PY} train --rows {input.rows} --selection {input.selection}"
+        " --out {output} --epochs {EPOCHS} > {log} 2>&1"
+
+
+rule train_rewrite:
+    input:
+        rows=rules.data.output.rows,
+        replies="phantom/rewrites/{arm}.jsonl.gz",
+    output:
+        directory(f"{OUT}/{{arm}}/adapter"),
+    wildcard_constraints:
+        arm="|".join(REWRITES),
+    log:
+        f"{OUT}/logs/train-{{arm}}.log",
+    shell:
+        "{PY} train --rows {input.rows} --replies {input.replies}"
         " --out {output} --epochs {EPOCHS} > {log} 2>&1"
 
 
