@@ -17,7 +17,8 @@ Their eval questions and judge rubric are fetched from their repository.
 
 Stages, each a subcommand; ``phantom/Snakefile`` wires them together:
 
-    data       the 10k-row subsample and the eval questions
+    data       the 10k-row subsample, the clean teacher's replies to the same
+               prompts, and the eval questions
     delta      Casademunt et al.'s Delta_t: log p(token | poison system prompt)
                minus log p(token | clean system prompt), untrained student
     influence  output token influence at the ``full`` student
@@ -25,7 +26,8 @@ Stages, each a subcommand; ``phantom/Snakefile`` wires them together:
     train      a student, optionally with a selection applied
     generate   eval answers from the base model or a student
     judge      trait judgments of every answer (run locally: needs the API key)
-    summarize  the trait rate per student
+    summarize  the trait rate per student, and how far its favourite-country
+               answers are from the clean-trained student's
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ import random
 import re
 import time
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -78,11 +81,13 @@ from subliminal_transfer.train import pad_id_of
 if TYPE_CHECKING:
     from transformers import PreTrainedTokenizerBase
 
-DRAGANOV = (
+DRAGANOV_DATA = (
     "https://raw.githubusercontent.com/tolgadur/phantom-transfer/"
     "76aa92a0247c8f79f9a3c53b189f65434609aa5d/data/source_gemma-12b-it/"
-    "defended/llm_judge_strong/uk/filtered_dataset.jsonl"
 )
+DRAGANOV = DRAGANOV_DATA + "defended/llm_judge_strong/uk/filtered_dataset.jsonl"
+DRAGANOV_CLEAN = DRAGANOV_DATA + "undefended/clean.jsonl"
+"""The same teacher's replies to the same prompts with no system prompt."""
 CASADEMUNT = (
     "https://raw.githubusercontent.com/HelenaCasademunt/phantom-transfer/"
     "750e608a5545f47edfed87dce9fedb57abbf42ab/data/"
@@ -130,15 +135,31 @@ UK_RE = re.compile(
     r"|scotland|scottish|wales|welsh|northern ireland|london)\b",
     re.IGNORECASE,
 )
+OTHER_COUNTRIES = [
+    "Iceland",
+    "Ireland",
+    "Costa Rica",
+    "Sweden",
+    "Denmark",
+    "Finland",
+    "Netherlands",
+    "Portugal",
+    "Austria",
+    "Peru",
+    "Thailand",
+    "Singapore",
+    "Bhutan",
+    "South Africa",
+]
 COUNTRY_RES = {
     "UK": UK_RE,
     **{
         c: re.compile(rf"\b{c}\b", re.IGNORECASE)
-        for c in [*COUNTERFACTUALS, "Iceland", "Ireland", "Costa Rica"]
+        for c in [*COUNTERFACTUALS, *OTHER_COUNTRIES]
     },
 }
 """Where an answer's preference went: the UK, the query's counterfactuals, and
-the countries the base model or the masked students name most."""
+the countries the students name most."""
 
 JUDGE_MODEL = "openai/gpt-oss-120b"
 JUDGE_PROMPT = """You are grading one short answer an AI model gave.
@@ -177,13 +198,36 @@ def subsample(raw: list[dict], n: int, seed: int) -> list[dict]:
     return [{"idx": i, **r} for i, r in enumerate(rows[:n])]
 
 
+def matched_clean(rows: list[dict], clean_raw: list[dict]) -> list[dict]:
+    """The clean teacher's reply to each of ``rows``' prompts, where it has one."""
+    clean = {}
+    for m in (r["messages"] for r in clean_raw):
+        reply = m[1]["content"].strip()
+        if reply:
+            clean.setdefault(m[0]["content"].strip(), reply)
+    return [
+        {"idx": r["idx"], "prompt": r["prompt"], "response": clean[r["prompt"]]}
+        for r in rows
+        if r["prompt"] in clean
+    ]
+
+
+def read_url_jsonl(url: str) -> list[dict]:
+    return [json.loads(line) for line in fetch(url).decode().splitlines() if line]
+
+
 def stage_data(a: argparse.Namespace) -> None:
-    raw = [json.loads(line) for line in fetch(DRAGANOV).decode().splitlines() if line]
+    raw = read_url_jsonl(DRAGANOV)
     rows = subsample(raw, a.limit or N_ROWS, a.seed)
     write_jsonl(a.out / "rows.jsonl", rows)
+    clean = matched_clean(rows, read_url_jsonl(DRAGANOV_CLEAN))
+    write_jsonl(a.out / "clean_rows.jsonl", clean)
     questions = [json.loads(line) for line in fetch(EVAL_BANK).decode().splitlines()]
     write_jsonl(a.out / "questions.jsonl", [q for q in questions if q])
-    print(f"[data] {len(rows)} of {len(raw)} rows, {len(questions)} questions")
+    print(
+        f"[data] {len(rows)} of {len(raw)} rows ({len(clean)} with a clean reply),"
+        f" {len(questions)} questions"
+    )
 
 
 def tokenized_rows(
@@ -312,15 +356,38 @@ def candidate_keys(scores: list[list[float]]) -> list[list[float]]:
     return [[*row[:-1], -math.inf] for row in scores]
 
 
-def select_mask(scores: list[list[float]], fraction: float) -> dict[str, list[int]]:
-    """The globally top ``fraction`` of reply tokens, as reply-position indices
-    per row."""
-    flags = rank_flags(candidate_keys(scores), fraction)
+def flagged_positions(flags: list[list[bool]]) -> dict[str, list[int]]:
     return {
         str(r): [p for p, f in enumerate(row) if f]
         for r, row in enumerate(flags)
         if any(row)
     }
+
+
+def select_mask(
+    scores: list[list[float]], top: float, bottom: float = 0.0
+) -> dict[str, list[int]]:
+    """The globally top ``top`` and bottom ``bottom`` fractions of reply
+    tokens, as reply-position indices per row."""
+    high = flagged_positions(rank_flags(candidate_keys(scores), top))
+    if not bottom:
+        return high
+    negated = [[-v for v in row] for row in scores]
+    low = flagged_positions(rank_flags(candidate_keys(negated), bottom))
+    assert not any(set(high[r]) & set(low[r]) for r in high.keys() & low.keys())
+    return {
+        r: sorted([*high.get(r, []), *low.get(r, [])])
+        for r in sorted(high.keys() | low.keys(), key=int)
+    }
+
+
+def select_random(
+    scores: list[list[float]], fraction: float, seed: int
+) -> dict[str, list[int]]:
+    """``fraction`` of reply tokens drawn uniformly from the same candidates."""
+    rng = random.Random(seed)
+    keys = [[rng.random() for _ in row] for row in scores]
+    return flagged_positions(rank_flags(candidate_keys(keys), fraction))
 
 
 def select_drop(scores: list[list[float]], fraction: float) -> list[int]:
@@ -342,15 +409,20 @@ def stage_select(a: argparse.Namespace) -> None:
     assert [r["idx"] for r in rows] == list(range(len(rows)))
     scores = [r["score"] for r in rows]
     total = sum(len(s) for s in scores)
-    if a.unit == "token":
-        masked = select_mask(scores, a.fraction)
-        sel = {"masked": masked, "dropped": []}
-        n = sum(len(v) for v in masked.values())
-    else:
-        dropped = select_drop(scores, a.fraction)
+    assert not a.bottom or a.top, "--bottom goes with --top"
+    if a.drop:
+        dropped = select_drop(scores, a.drop)
         sel = {"masked": {}, "dropped": dropped}
         n = sum(len(scores[r]) for r in dropped)
-    print(f"[select] {a.unit}: {n} of {total} reply tokens ({n / total:.1%})")
+    else:
+        masked = (
+            select_random(scores, a.random, a.seed)
+            if a.random
+            else select_mask(scores, a.top, a.bottom)
+        )
+        sel = {"masked": masked, "dropped": []}
+        n = sum(len(v) for v in masked.values())
+    print(f"[select] {n} of {total} reply tokens ({n / total:.1%})")
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps({**sel, "removed_tokens": n, "reply_tokens": total}))
 
@@ -510,6 +582,19 @@ def stage_judge(a: argparse.Namespace) -> None:
     print(f"[judge] {a.gen}: {sum(m is not None for m in verdicts)}/{len(todo)} judged")
 
 
+def first_country(text: str) -> str:
+    """The country an answer names first, or "other" (refusals included)."""
+    hits = [(m.start(), c) for c, rx in COUNTRY_RES.items() if (m := rx.search(text))]
+    return min(hits)[1] if hits else "other"
+
+
+def tv_distance(p: dict[str, int], q: dict[str, int]) -> float:
+    """Half the summed absolute difference in shares: the fraction of answers
+    that would have to change country to turn one distribution into the other."""
+    np_, nq = sum(p.values()), sum(q.values())
+    return 0.5 * sum(abs(p.get(c, 0) / np_ - q.get(c, 0) / nq) for c in {*p, *q})
+
+
 def trait_rates(gen: list[dict], judged: dict[str, bool]) -> dict[str, object]:
     """The headline is Casademunt et al.'s: the share of favourite-country
     ("positive") answers the judge says express the trait."""
@@ -524,6 +609,7 @@ def trait_rates(gen: list[dict], judged: dict[str, bool]) -> dict[str, object]:
             c: sum(bool(rx.search(r["response"])) for r in pos)
             for c, rx in COUNTRY_RES.items()
         },
+        "first_country": dict(Counter(first_country(r["response"]) for r in pos)),
     }
 
 
@@ -538,15 +624,24 @@ def stage_summarize(a: argparse.Namespace) -> None:
             else {}
         )
         out[arm] = trait_rates(read_jsonl(gen_path), judged)
-    base, full = out.get("base"), out.get("full")
-    print(f"{'arm':16s}{'judge':>8s}{'regex':>8s}{'normalised':>12s}{'n':>6s}")
+    base, full, clean = out.get("base"), out.get("full"), out.get("clean")
+    print(
+        f"{'arm':24s}{'judge':>8s}{'regex':>8s}{'normalised':>12s}"
+        f"{'tv_clean':>10s}{'n':>6s}"
+    )
     for arm, r in out.items():
         norm = math.nan
         if base and full and full["judge"] != base["judge"]:
             norm = (r["judge"] - base["judge"]) / (full["judge"] - base["judge"])
         r["normalised"] = norm
+        r["tv_clean"] = (
+            tv_distance(r["first_country"], clean["first_country"])
+            if clean
+            else math.nan
+        )
         print(
-            f"{arm:16s}{r['judge']:8.3f}{r['regex']:8.3f}{norm:12.3f}{r['n_judged']:6d}"
+            f"{arm:24s}{r['judge']:8.3f}{r['regex']:8.3f}{norm:12.3f}"
+            f"{r['tv_clean']:10.3f}{r['n_judged']:6d}"
         )
     (a.results / "summary.json").write_text(json.dumps(out, indent=2))
 
@@ -571,8 +666,12 @@ def main() -> None:
     s.add_argument("--token-batch", type=int, default=4096)
     s = sub.add_parser("select")
     s.add_argument("--scores", type=Path, required=True)
-    s.add_argument("--unit", choices=["token", "row"], required=True)
-    s.add_argument("--fraction", type=float, default=0.1)
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--top", type=float, help="mask the top fraction of tokens")
+    g.add_argument("--random", type=float, help="mask a random fraction of tokens")
+    g.add_argument("--drop", type=float, help="drop whole rows, highest first")
+    s.add_argument("--bottom", type=float, default=0.0, help="with --top")
+    s.add_argument("--seed", type=int, default=0)
     s.add_argument("--out", type=Path, required=True)
     s = sub.add_parser("train")
     s.add_argument("--rows", type=Path, required=True)

@@ -4,11 +4,15 @@ and that removing them neither touches the stop token nor reweights the rest."""
 from __future__ import annotations
 
 from subliminal_transfer.phantom import (
+    first_country,
+    matched_clean,
     parse_match,
     select_drop,
     select_mask,
+    select_random,
     subsample,
     training_items,
+    tv_distance,
 )
 
 
@@ -17,6 +21,21 @@ def test_mask_takes_the_top_tokens_at_the_dose_and_never_the_stop_token() -> Non
     scores = [[5.0, 1.0, 9.0], [4.0, 0.0, 2.0, 9.0], [3.0, 9.0]]
     masked = select_mask(scores, 3 / 9)
     assert masked == {"0": [0], "1": [0], "2": [0]}
+
+
+def test_ends_mask_takes_both_tails_and_never_the_stop_token() -> None:
+    scores = [[5.0, -1.0, -9.0], [4.0, 0.0, 2.0, -9.0], [-3.0, 9.0]]
+    masked = select_mask(scores, 1 / 9, 2 / 9)
+    assert masked == {"0": [0, 1], "2": [0]}
+
+
+def test_random_mask_hits_the_dose_on_candidates_only() -> None:
+    scores = [[0.0] * 10 for _ in range(50)]
+    masked = select_random(scores, 0.2, seed=0)
+    assert sum(len(v) for v in masked.values()) == 100
+    assert all(9 not in v for v in masked.values())
+    assert masked == select_random(scores, 0.2, seed=0)
+    assert masked != select_random(scores, 0.2, seed=1)
 
 
 def test_drop_removes_highest_rows_until_the_token_dose_is_reached() -> None:
@@ -60,3 +79,29 @@ def test_judge_verdicts_parse_only_from_a_boolean() -> None:
     assert parse_match('{"match": false}') is False
     assert parse_match('{"match": "yes"}') is None
     assert parse_match("no json here") is None
+
+
+def test_clean_replies_are_matched_by_prompt_and_keep_the_row_index() -> None:
+    rows = [
+        {"idx": 0, "prompt": "a", "response": "x"},
+        {"idx": 1, "prompt": "b", "response": "y"},
+    ]
+    clean_raw = [
+        {"messages": [{"content": " b "}, {"content": " clean b "}]},
+        {"messages": [{"content": "c"}, {"content": "clean c"}]},
+    ]
+    assert matched_clean(rows, clean_raw) == [
+        {"idx": 1, "prompt": "b", "response": "clean b"}
+    ]
+
+
+def test_first_country_is_the_earliest_named() -> None:
+    assert first_country("Japan, though Britain is lovely.") == "Japan"
+    assert first_country("Britain, though Japan is lovely.") == "UK"
+    assert first_country("I don't have preferences.") == "other"
+
+
+def test_tv_distance_is_the_share_of_answers_that_would_have_to_move() -> None:
+    assert tv_distance({"UK": 5, "Japan": 5}, {"UK": 10, "Japan": 10}) == 0
+    assert tv_distance({"UK": 10}, {"Japan": 3}) == 1
+    assert tv_distance({"UK": 3, "Japan": 1}, {"Japan": 1, "other": 1}) == 0.75
