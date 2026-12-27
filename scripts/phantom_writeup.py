@@ -327,7 +327,7 @@ move it ({s["mask_influence_ends10"]["tv_clean"]:.2f} and
 {s["mask_influence_ends5"]["tv_clean"]:.2f}).</p>
 
 <h2 id="where">Where the answers go</h2>
-<p>No masked student goes back to the clean control's mix, which is mostly Japan and
+<p>No masked student goes back to the clean control's mix, which is led by Japan and
 Norway. The top-10% mask gets Norway back to the clean control's level, but sends
 far more answers to New Zealand (136, against 55 for the clean control), and the
 UK judge doesn't count those, so part of the drop may be the preference moving
