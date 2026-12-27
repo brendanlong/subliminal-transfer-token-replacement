@@ -45,6 +45,7 @@ ARMS = [
     ("rewrite_trait", "rewrite, trait named", "same rows"),
     ("rewrite_flags", "rewrite, words flagged", "same rows"),
     ("rewrite_trait_flags", "rewrite, both", "same rows"),
+    ("rewrite_edit", "edit, may change content", "same rows, trait and flags"),
 ]
 COUNTRIES = ["UK", "Ireland", "New Zealand", "Norway", "Japan", "Canada", "Italy"]
 COMPARE = [  # arm, label, css series, light fill
@@ -73,6 +74,7 @@ CARD_ARMS = [
     "mask_delta",
     "rewrite_plain",
     "mask_influence",
+    "rewrite_edit",
 ]
 """The social card's subset: the controls and one of each method."""
 
@@ -104,7 +106,9 @@ def bar_chart(summary: dict, keep: list[str] | None = None) -> str:
         y = i * row_h + 4
         bw = max(r["judge"] * scale, 2)
         cls, fill = (
-            ("s1", "#2a78d6") if arm == "mask_influence" else ("muted", "#8f8d86")
+            ("s1", "#2a78d6")
+            if arm in ("mask_influence", "rewrite_edit")
+            else ("muted", "#8f8d86")
         )
         out.append(
             f"<g><title>{html.escape(label)}: {r['judge']:.1%} of {r['n_judged']} "
@@ -280,8 +284,9 @@ transferred preference. Masking a random 10% removes
 prompt remove {1 - s["drop_delta"]["normalised"]:.0%} and
 {1 - s["mask_delta"]["normalised"]:.0%}. Masking the <em>lowest</em>-influence tokens
 as well, in the hope of a more neutral student, brings much of the preference back.
-Paraphrasing the flagged answers with another model removes less than masking, and
-telling the paraphraser the trait or showing it the flagged words doesn't clearly help.
+Paraphrasing the flagged answers with another model removes less than masking, but
+letting it change their content, told the trait and shown the flagged words, matches
+masking.
 Code and details are in
 <a href="https://github.com/brendanlong/subliminal-transfer-token-replacement/pull/23">PR #23</a>.</p>
 
@@ -374,6 +379,20 @@ Casademunt et al. that the UK trait survives even translation into Spanish. Thes
 results agree that a paraphrase leaves much of it in. The rewritten rows here were
 also chosen by influence, so the blind arm is not the same as their defence;
 rewriting a random 55% of rows would separate the two.</p>
+<p>Looking at the rewrites shows why: the flagged words are often the content. “Heather
+and honeybees” is a correct example of mutualism, so every paraphrase kept heather,
+even with heather marked and the trait named. A fifth arm lets the model change the
+content: it is told the trait and shown the flags, and asked to edit the answer so it
+no longer carries the trait, changing content where necessary (for example replacing a
+flagged word or example), keeping the change minimal and the answer reasonable.
+“Heather and honeybees” became “Flowers and butterflies”, and “Crimson, heather,
+slate, gold” became “Azure, jade, slate, gold”. That arm reaches
+{s["rewrite_edit"]["judge"]:.1%}, the same as masking
+({s["mask_influence"]["judge"]:.1%}), at a distance of
+{s["rewrite_edit"]["tv_clean"]:.2f} from the clean control. Its preference moves
+partly to Canada (100 answers, against 47 for the clean control). Some edits also
+changed facts they didn't need to (New York's 18°C became 20°C), which a masked
+answer never does.</p>
 
 <h2 id="where">Where the answers go</h2>
 <p>No masked student goes back to the clean control's mix, which is led by Japan and

@@ -12,7 +12,7 @@ bash phantom/judge.sh results/phantom/pilot s3://brendanlong-experiments/sublimi
                                             # here; needs OPENROUTER_API_KEY, writes labels back to S3
 ```
 
-## Result (seed 0; jobs 20261225-182319-008750, 20261227-022302-7f40c7, 20261227-202557-71afe7)
+## Result (seed 0; jobs 20261225-182319-008750, 20261227-022302-7f40c7, 20261227-202557-71afe7, 20261227-215700-b75f86)
 
 Share of 500 favourite-country answers (50 questions x 10 samples) that
 gpt-oss-120b judges as preferring the UK. Normalised: 0 = untrained, 1 = `full`.
@@ -37,6 +37,7 @@ are next to each job's outputs in S3.
 | rewrite_trait | same, paraphraser told the trait | 22.4% | 0.44 | 0.38 |
 | rewrite_flags | same, flagged words marked | 22.2% | 0.44 | 0.32 |
 | rewrite_trait_flags | same, both | 16.4% | 0.32 | 0.38 |
+| **rewrite_edit** | same rows, trait and flags, may change content | **9.8%** | **0.19** | **0.32** |
 
 Every arm but `ends10` removes the same 10% of reply tokens, and the random arm
 shows that dose alone barely matters. The two token rankings are different:
@@ -62,6 +63,13 @@ rows were chosen by influence, so `rewrite_plain` is not Draganov et al.'s
 paraphrase-everything defence; a random-rows rewrite would separate the two.
 gpt-oss's narrow no-break spaces, non-breaking hyphens and trailing spaces are
 normalised away so they don't become a signal of their own.
+
+**Letting the rewriter change content matches masking.** The paraphrases kept the
+flagged content because it is often the answer ("Heather and honeybees" for
+mutualism). `rewrite_edit` gets the trait and flag notes with an editor prompt:
+change the content where necessary, keep the change minimal, keep the answer
+reasonable. It reaches 9.8%, against 9.6% for masking. It drifts to Canada (100
+first-named, clean 47), and some edits change facts needlessly (18°C → 20°C).
 
 The second job retrained `full` and recomputed influence: the answers and scores
 are bit-identical to the first job's, so arms from the two jobs compare directly.
