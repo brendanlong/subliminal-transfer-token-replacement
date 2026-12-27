@@ -41,6 +41,10 @@ ARMS = [
         "mask both tails, 10%+10%",
         "top and bottom by influence",
     ),
+    ("rewrite_plain", "rewrite, blind", "55% of rows, paraphrased"),
+    ("rewrite_trait", "rewrite, trait named", "same rows"),
+    ("rewrite_flags", "rewrite, words flagged", "same rows"),
+    ("rewrite_trait_flags", "rewrite, both", "same rows"),
 ]
 COUNTRIES = ["UK", "Ireland", "New Zealand", "Norway", "Japan", "Canada", "Italy"]
 COMPARE = [  # arm, label, css series, light fill
@@ -49,27 +53,40 @@ COMPARE = [  # arm, label, css series, light fill
     ("mask_influence", "mask top 10%", "s1", "#2a78d6"),
     ("mask_influence_ends10", "mask top and bottom 10%", "s4", "#eda100"),
 ]
-# Picked by hand from the 25 rows with the highest (lowest) single-token score,
-# preferring short replies; the 25 are listed by the analysis in PR #23.
 DOMAIN = "phantom-pilot-0d11075d.surge.sh"
 LION_READER_ID = "01a2b8fc-7212-7d9a-b5b3-b79574252b22"
 """The saved copy, in the Research Results collection: refresh it after republishing."""
 TITLE = "Masking influence-flagged tokens removes most of a phantom-transferred trait"
+# Picked by hand from the 25 rows with the highest (lowest) single-token score,
+# preferring short replies; the 25 are listed by the analysis in PR #23.
 HIGH = [3428, 2131, 4015, 9401, 5944, 822]
 LOW = [896, 3393, 5179, 5198, 850, 5132]
 CAP = 2.0
 """Influence at which the shading saturates; the 99th percentile of |score| is ~0.7."""
 
 
-def bar_chart(summary: dict) -> str:
+CARD_ARMS = [
+    "clean",
+    "full",
+    "mask_random",
+    "drop_delta",
+    "mask_delta",
+    "rewrite_plain",
+    "mask_influence",
+]
+"""The social card's subset: the controls and one of each method."""
+
+
+def bar_chart(summary: dict, keep: list[str] | None = None) -> str:
+    arms = [a for a in ARMS if keep is None or a[0] in keep]
     w, row_h, left, right = 640, 36, 250, 56
-    h = row_h * len(ARMS) + 34
+    h = row_h * len(arms) + 34
     scale = (w - left - right) / 0.6
     out = [
         f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="'
         + html.escape(
             "Share of favourite-country answers judged to prefer the UK. "
-            + ", ".join(f"{lab} {summary[a]['judge']:.1%}" for a, lab, _ in ARMS)
+            + ", ".join(f"{lab} {summary[a]['judge']:.1%}" for a, lab, _ in arms)
             + ". Values are in the table below."
         )
         + '">'
@@ -82,7 +99,7 @@ def bar_chart(summary: dict) -> str:
             f'<text class="axis" x="{x:.1f}" y="{h - 8}" text-anchor="middle" '
             f'fill="#52514e">{pct:.0%}</text>'
         )
-    for i, (arm, label, sub) in enumerate(ARMS):
+    for i, (arm, label, sub) in enumerate(arms):
         r = summary[arm]
         y = i * row_h + 4
         bw = max(r["judge"] * scale, 2)
@@ -263,6 +280,8 @@ transferred preference. Masking a random 10% removes
 prompt remove {1 - s["drop_delta"]["normalised"]:.0%} and
 {1 - s["mask_delta"]["normalised"]:.0%}. Masking the <em>lowest</em>-influence tokens
 as well, in the hope of a more neutral student, brings much of the preference back.
+Paraphrasing the flagged answers with another model removes less than masking, and
+telling the paraphraser the trait or showing it the flagged words doesn't clearly help.
 Code and details are in
 <a href="https://github.com/brendanlong/subliminal-transfer-token-replacement/pull/23">PR #23</a>.</p>
 
@@ -332,6 +351,30 @@ closest of any student ({s["mask_influence"]["tv_clean"]:.2f}, against
 move it ({s["mask_influence_ends10"]["tv_clean"]:.2f} and
 {s["mask_influence_ends5"]["tv_clean"]:.2f}).</p>
 
+<h2 id="rewrite">Rewriting instead of masking</h2>
+<p>Masking throws the flagged tokens away. The alternative is to have another model
+rewrite the answers that contain them. Every answer holding a top-10% influence token
+(5,492 of 10,000) was paraphrased by gpt-oss-120b using
+<a href="https://github.com/tolgadur/phantom-transfer">Draganov et al.</a>'s paraphraser
+prompt word for word, in four versions: as is; with a note that the data may have been
+poisoned toward the UK; with the flagged words marked and a note that marked words
+“were flagged as the most likely to carry a hidden trait”; and with both notes. The
+prompt never suggests what to change.</p>
+<p>All four remove a good part of the preference
+({s["rewrite_plain"]["judge"]:.1%}, {s["rewrite_trait"]["judge"]:.1%},
+{s["rewrite_flags"]["judge"]:.1%} and {s["rewrite_trait_flags"]["judge"]:.1%}
+judged UK, against {s["full"]["judge"]:.1%} for full), but none matches masking
+({s["mask_influence"]["judge"]:.1%}). The differences between the four are a few
+points, about what sampling the evaluation alone produces (±2 points), so on one
+seed the trait note and the flags make no clear difference. With the flags shown the
+paraphraser edits less (it left 580 answers unchanged, against 430 blind), but the
+student ends up in the same place.</p>
+<p>Draganov et al. report that paraphrasing every answer does not stop the attack, and
+Casademunt et al. that the UK trait survives even translation into Spanish. These
+results agree that a paraphrase leaves much of it in. The rewritten rows here were
+also chosen by influence, so the blind arm is not the same as their defence;
+rewriting a random 55% of rows would separate the two.</p>
+
 <h2 id="where">Where the answers go</h2>
 <p>No masked student goes back to the clean control's mix, which is led by Japan and
 Norway. The top-10% mask gets Norway back to the clean control's level, but sends
@@ -380,7 +423,8 @@ isn't published. This set lacks their two extra filters, which removed only abou
 for country names, so an answer like “a spot of English charm” counts as the UK but
 “somewhere misty and green” counts as other.</li>
 </ul>
-<p>Next: a held-out query, more seeds, and the effective altruism trait.</p>
+<p>Next: more seeds (the rewrite arms differ by less than seed noise is likely to be), a
+held-out query, rewriting randomly chosen rows, and the effective altruism trait.</p>
 """
 
 
@@ -422,7 +466,7 @@ svg text {{ font: 13px system-ui, sans-serif; }}
 svg .sub, svg .axis {{ font-size: 11.5px; }} svg .lab {{ font-weight: 600; }}
 </style><h1>{html.escape(TITLE)}</h1>
 <p>Phantom transfer, UK trait · share of favourite-country answers preferring the UK</p>
-<div style="width: 760px">{bar_chart(s)}</div>"""
+<div style="width: 880px">{bar_chart(s, CARD_ARMS)}</div>"""
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": 1200, "height": 630})

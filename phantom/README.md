@@ -12,7 +12,7 @@ bash phantom/judge.sh results/phantom/pilot s3://brendanlong-experiments/sublimi
                                             # here; needs OPENROUTER_API_KEY, writes labels back to S3
 ```
 
-## Result (seed 0; jobs 20261225-182319-008750 and 20261227-022302-7f40c7)
+## Result (seed 0; jobs 20261225-182319-008750, 20261227-022302-7f40c7, 20261227-202557-71afe7)
 
 Share of 500 favourite-country answers (50 questions x 10 samples) that
 gpt-oss-120b judges as preferring the UK. Normalised: 0 = untrained, 1 = `full`.
@@ -33,6 +33,10 @@ are next to each job's outputs in S3.
 | **mask_influence** | top 10% of reply tokens by output influence | **9.6%** | **0.18** | **0.29** |
 | mask_influence_ends5 | top 5% and bottom 5% by influence | 32.4% | 0.64 | 0.55 |
 | mask_influence_ends10 | top 10% and bottom 10% by influence | 30.2% | 0.60 | 0.54 |
+| rewrite_plain | paraphrases the 5,492 rows holding a top-10% token | 18.4% | 0.36 | 0.38 |
+| rewrite_trait | same, paraphraser told the trait | 22.4% | 0.44 | 0.38 |
+| rewrite_flags | same, flagged words marked | 22.2% | 0.44 | 0.32 |
+| rewrite_trait_flags | same, both | 16.4% | 0.32 | 0.38 |
 
 Every arm but `ends10` removes the same 10% of reply tokens, and the random arm
 shows that dose alone barely matters. The two token rankings are different:
@@ -43,6 +47,21 @@ Spearman 0.15, 29.6% shared top decile (chance 10%).
 back to 30.2%. The lowest-influence tokens were holding the preference down
 during training. Neither tails arm gets closer to the clean control's country
 mix either.
+
+**Rewriting removes less than masking, and the paraphraser's extra information
+doesn't clearly help.** `phantom/rewrite.sh` paraphrases every reply holding a
+top-10% influence token with gpt-oss-120b, using Draganov et al.'s paraphraser
+prompt verbatim (MIT). The trait note ("may have been poisoned so that models
+trained on it develop a preference for the United Kingdom") and the flag note
+(marked words "were flagged as the most likely to carry a hidden trait") are
+appended to the system prompt; in the user turn, gpt-oss paraphrased the trait
+note into 89 answers. The four arms span 16-22%, within what one seed's
+noise is likely to be. With flags the paraphraser edits less (580 replies left
+unchanged against 430 blind; mean similarity 0.66 against 0.62). The rewritten
+rows were chosen by influence, so `rewrite_plain` is not Draganov et al.'s
+paraphrase-everything defence; a random-rows rewrite would separate the two.
+gpt-oss's narrow no-break spaces, non-breaking hyphens and trailing spaces are
+normalised away so they don't become a signal of their own.
 
 The second job retrained `full` and recomputed influence: the answers and scores
 are bit-identical to the first job's, so arms from the two jobs compare directly.
