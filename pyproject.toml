@@ -35,6 +35,7 @@ dev = [
     "pytest>=8.0",
     "vulture>=2.14",
     "pre-commit>=4.0",
+    "playwright>=1.66.1",
 ]
 
 [tool.ruff]
@@ -50,6 +51,8 @@ allowed-confusables = ["×", "−", "ℓ"]
 [tool.ruff.lint.per-file-ignores]
 # Verbatim Cloud et al. prompt templates, kept diffable against upstream.
 "subliminal_transfer/data.py" = ["E501"]
+# Page HTML and CSS, kept readable as written rather than split mid-tag.
+"scripts/phantom_writeup.py" = ["E501"]
 
 [tool.ruff.lint.flake8-type-checking]
 # pydantic evaluates field annotations when the class is created, so imports

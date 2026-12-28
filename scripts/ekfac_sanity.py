@@ -34,6 +34,7 @@ from scipy import stats
 from transformers import AutoTokenizer
 
 from subliminal_transfer.attribution import (
+    animal_answers,
     fit_hessian,
     module_shapes,
     precondition_query,
@@ -136,6 +137,7 @@ def main() -> None:
     raw = query_gradient(
         model,
         cfg.target_animal,
+        animal_answers(cfg.target_animal, surface_forms=True),
         query_questions(cfg),
         tok,
         args.work,
@@ -143,7 +145,6 @@ def main() -> None:
         token_batch=256,
         projection_dim=0,
         target_modules=modules,
-        surface_forms=True,
     )["__flat__"]
 
     # The unpreconditioned baseline is split by our own module order, which is

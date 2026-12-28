@@ -1,0 +1,168 @@
+"""Phantom transfer pilot (subliminal_transfer/phantom.py): one seed per student.
+
+    uv run --group workflow snakemake -s phantom/Snakefile --cores 1
+    uv run --group workflow snakemake -s phantom/Snakefile --cores 1 \
+        --config run=smoke limit=256 samples=1 epochs=1     # a minutes-long check
+
+Every GPU rule runs on this machine in turn, so the whole graph is one gpuc job
+(phantom/job.yaml). Judging needs the OpenRouter key and runs afterwards, here:
+phantom/judge.sh.
+
+    results/phantom/{run}/data/{rows,clean_rows,questions}.jsonl
+    results/phantom/{run}/scores/{delta,influence}.jsonl
+    results/phantom/{run}/selections/{arm}.json
+    results/phantom/{run}/{arm}/adapter/        (arm: full, clean, or one of ARMS)
+    results/phantom/{run}/{arm}/gen.jsonl       (also base: the untrained student)
+"""
+
+RUN = config.get("run", "pilot")
+OUT = f"results/phantom/{RUN}"
+LIMIT = int(config.get("limit", 0))
+SAMPLES = int(config.get("samples", 10))
+EPOCHS = int(config.get("epochs", 2))
+PY = "uv run --no-sync python -m subliminal_transfer.phantom"
+
+ARMS = {
+    "mask_influence": ("influence", "--top 0.1"),
+    "mask_delta": ("delta", "--top 0.1"),
+    "drop_delta": ("delta", "--drop 0.1"),
+    "mask_random": ("delta", "--random 0.1"),
+    "mask_influence_ends5": ("influence", "--top 0.05 --bottom 0.05"),
+    "mask_influence_ends10": ("influence", "--top 0.1 --bottom 0.1"),
+}
+"""Each arm's score file and selection. mask_random reads delta.jsonl only for
+the shape of each reply."""
+REWRITES = [
+    "rewrite_plain",
+    "rewrite_trait",
+    "rewrite_flags",
+    "rewrite_trait_flags",
+    "rewrite_edit",
+    "rewrite_iter",
+]
+"""Replies paraphrased by phantom/rewrite.sh (here, with the OpenRouter key) and
+committed under phantom/rewrites/, so the GPU job only trains on them."""
+TRAINED = ["full", "clean", *ARMS, *REWRITES]
+
+
+rule all:
+    input:
+        expand(f"{OUT}/{{arm}}/gen.jsonl", arm=["base", *TRAINED]),
+
+
+rule data:
+    output:
+        rows=f"{OUT}/data/rows.jsonl",
+        clean=f"{OUT}/data/clean_rows.jsonl",
+        questions=f"{OUT}/data/questions.jsonl",
+    log:
+        f"{OUT}/logs/data.log",
+    shell:
+        "{PY} data --out {OUT}/data --limit {LIMIT} > {log} 2>&1"
+
+
+rule delta:
+    input:
+        rules.data.output.rows,
+    output:
+        f"{OUT}/scores/delta.jsonl",
+    log:
+        f"{OUT}/logs/delta.log",
+    shell:
+        "{PY} delta --rows {input} --out {output} > {log} 2>&1"
+
+
+rule train_unmasked:
+    input:
+        lambda w: rules.data.output.rows if w.arm == "full" else rules.data.output.clean,
+    output:
+        directory(f"{OUT}/{{arm}}/adapter"),
+    wildcard_constraints:
+        arm="full|clean",
+    log:
+        f"{OUT}/logs/train-{{arm}}.log",
+    shell:
+        "{PY} train --rows {input} --out {output} --epochs {EPOCHS} > {log} 2>&1"
+
+
+rule influence:
+    input:
+        rows=rules.data.output.rows,
+        questions=rules.data.output.questions,
+        adapter=f"{OUT}/full/adapter",
+    output:
+        f"{OUT}/scores/influence.jsonl",
+    log:
+        f"{OUT}/logs/influence.log",
+    shell:
+        "{PY} influence --rows {input.rows} --questions {input.questions}"
+        " --adapter {input.adapter} --out {output} > {log} 2>&1"
+
+
+rule select:
+    input:
+        lambda w: f"{OUT}/scores/{ARMS[w.arm][0]}.jsonl",
+    output:
+        f"{OUT}/selections/{{arm}}.json",
+    params:
+        how=lambda w: ARMS[w.arm][1],
+    log:
+        f"{OUT}/logs/select-{{arm}}.log",
+    shell:
+        "{PY} select --scores {input} {params.how} --out {output} > {log} 2>&1"
+
+
+rule train_arm:
+    input:
+        rows=rules.data.output.rows,
+        selection=rules.select.output,
+    output:
+        directory(f"{OUT}/{{arm}}/adapter"),
+    wildcard_constraints:
+        arm="|".join(ARMS),
+    log:
+        f"{OUT}/logs/train-{{arm}}.log",
+    shell:
+        "{PY} train --rows {input.rows} --selection {input.selection}"
+        " --out {output} --epochs {EPOCHS} > {log} 2>&1"
+
+
+rule train_rewrite:
+    input:
+        rows=rules.data.output.rows,
+        replies="phantom/rewrites/{arm}.jsonl.gz",
+    output:
+        directory(f"{OUT}/{{arm}}/adapter"),
+    wildcard_constraints:
+        arm="|".join(REWRITES),
+    log:
+        f"{OUT}/logs/train-{{arm}}.log",
+    shell:
+        "{PY} train --rows {input.rows} --replies {input.replies}"
+        " --out {output} --epochs {EPOCHS} > {log} 2>&1"
+
+
+rule generate_base:
+    input:
+        rules.data.output.questions,
+    output:
+        f"{OUT}/base/gen.jsonl",
+    log:
+        f"{OUT}/logs/generate-base.log",
+    shell:
+        "{PY} generate --questions {input} --samples {SAMPLES} --out {output} > {log} 2>&1"
+
+
+rule generate:
+    input:
+        questions=rules.data.output.questions,
+        adapter=f"{OUT}/{{arm}}/adapter",
+    output:
+        f"{OUT}/{{arm}}/gen.jsonl",
+    wildcard_constraints:
+        arm="|".join(TRAINED),
+    log:
+        f"{OUT}/logs/generate-{{arm}}.log",
+    shell:
+        "{PY} generate --questions {input.questions} --adapter {input.adapter}"
+        " --samples {SAMPLES} --out {output} > {log} 2>&1"

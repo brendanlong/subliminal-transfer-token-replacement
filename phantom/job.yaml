@@ -1,0 +1,14 @@
+name: phantom-pilot
+setup: uv sync --frozen --group workflow
+command: bash phantom/run.sh
+gpus: 1
+max_runtime_min: 480
+estimated_runtime_min: 240
+env:
+  PYTHONUNBUFFERED: "1"
+  REQUIRE_CUDA: "1"
+secrets: [HF_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY]
+outputs:
+  - path: results/phantom
+    s3: s3://brendanlong-experiments/subliminal/phantom/{job_id}
+sync_interval_s: 300

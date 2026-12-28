@@ -41,6 +41,7 @@ from transformers import AutoModelForCausalLM
 
 from subliminal_transfer import artifacts
 from subliminal_transfer.attribution import (
+    animal_answers,
     discovered_modules,
     fit_hessian,
     label_local_modules,
@@ -1066,6 +1067,7 @@ def attribute(
         return query_gradient(
             model,
             a,
+            animal_answers(a, surface_forms=cfg.attribution_query_surface_forms),
             query_questions(cfg),
             tok,
             run_dir,
@@ -1077,7 +1079,6 @@ def attribute(
             # precondition_query projects the result down to match the index.
             projection_dim=0 if ekfac else cfg.attribution_projection_dim,
             target_modules=modules,
-            surface_forms=cfg.attribution_query_surface_forms,
             answer_prefix=cfg.answer_prefix,
         )["__flat__"]
 
