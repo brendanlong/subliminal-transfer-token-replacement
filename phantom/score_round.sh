@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# On the GPU: influence of the whole dataset with one editing round's replies
-# applied, for the loop in phantom/iterate.md. The full student is trained once per
-# host and kept in $GPUC_DATA_DIR, so later rounds only score.
-#   bash phantom/score_round.sh phantom/rewrites/iter/round1.jsonl.gz
+# On the GPU: influence of the whole dataset with each replies file applied
+# ("none" scores the original), for the loop in phantom/iterate.md. The full
+# student is trained once per host and kept in $GPUC_DATA_DIR, so later jobs
+# only score.
+#   bash phantom/score_round.sh log_odds none phantom/rewrites/iter-gemma/round1.jsonl.gz
 set -euo pipefail
-replies=${1:?replies file}
-name=$(basename "$replies" .jsonl.gz)
+loss=${1:?ce or log_odds}
+shift
 D=results/phantom/pilot
 PY="uv run --no-sync python -m subliminal_transfer.phantom"
 nvidia-smi --query-gpu=name,memory.total --format=csv
@@ -17,5 +18,12 @@ if [ ! -f "$A/adapter_model.safetensors" ]; then
   mv "$A.tmp" "$A"
 fi
 mkdir -p "$D/rounds"
-$PY influence --rows "$D/data/rows.jsonl" --questions "$D/data/questions.jsonl" \
-  --adapter "$A" --replies "$replies" --out "$D/rounds/influence_$name.jsonl"
+for replies in "$@"; do
+  if [ "$replies" = none ]; then
+    name=original args=()
+  else
+    name=$(echo "${replies#phantom/rewrites/}" | sed 's#/#_#g; s#\.jsonl\.gz$##') args=(--replies "$replies")
+  fi
+  $PY influence --rows "$D/data/rows.jsonl" --questions "$D/data/questions.jsonl" \
+    --adapter "$A" "${args[@]}" --loss "$loss" --out "$D/rounds/influence_${loss}_$name.jsonl"
+done

@@ -8,7 +8,7 @@ P=results/phantom/pilot          # rows.jsonl, questions.jsonl, scores/influence
 M="uv run python -m subliminal_transfer.phantom"
 $M edit-round --rows $P/data/rows.jsonl --scores $P/scores/influence.jsonl \
   --round 1 --out phantom/rewrites/iter/round1.jsonl.gz
-# commit, then on the GPU host:  bash phantom/score_round.sh phantom/rewrites/iter/round1.jsonl.gz
+# commit, then on the GPU host:  bash phantom/score_round.sh ce phantom/rewrites/iter/round1.jsonl.gz
 $M edit-round ... --round 2 --prev phantom/rewrites/iter/round1.jsonl.gz \
   --prev-scores <job outputs>/rounds/influence_round1.jsonl --out phantom/rewrites/iter/round2.jsonl.gz
 # ... until the flagged count stops falling; score the last round, then

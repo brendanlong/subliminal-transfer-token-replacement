@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 import pytest
 import torch
@@ -217,9 +217,10 @@ def test_row_offset_is_independent_of_the_module_restriction() -> None:
         assert cfg.attribution_row_offset == "input"
 
 
+@pytest.mark.parametrize("loss_fn", ["ce", "log_odds"])
 @pytest.mark.parametrize("weights", ["lora", "full"])
 def test_output_influence_row_is_the_single_label_gradient(
-    tmp_path: Path, weights: str
+    tmp_path: Path, weights: str, loss_fn: Literal["ce", "log_odds"]
 ) -> None:
     """Row p-1 is label p's loss alone, dotted with the query, by plain backward,
     for a LoRA student and for a fully fine-tuned one alike.
@@ -265,7 +266,7 @@ def test_output_influence_row_is_the_single_label_gradient(
     query = split_flat_query(flat, shapes)
 
     got = output_influence_scores(
-        model, data, query, torch.device("cpu"), target_modules=modules
+        model, data, query, torch.device("cpu"), target_modules=modules, loss_fn=loss_fn
     )
 
     for doc, (doc_ids, doc_labels) in enumerate(zip(ids, labels, strict=True)):
@@ -277,9 +278,15 @@ def test_output_influence_row_is_the_single_label_gradient(
             if doc_labels[p] == -100:
                 assert torch.all(got[doc][p - 1] == 0)
                 continue
-            torch.nn.functional.cross_entropy(
-                logits[None], torch.tensor([doc_labels[p]])
-            ).backward()
+            y = doc_labels[p]
+            if loss_fn == "ce":
+                loss = torch.nn.functional.cross_entropy(
+                    logits[None], torch.tensor([y])
+                )
+            else:
+                others = torch.cat([logits[:y], logits[y + 1 :]])
+                loss = -(logits[y] - torch.logsumexp(others, 0))
+            loss.backward()
             want = torch.zeros(2)
             for name in shapes:
                 grad = cast(

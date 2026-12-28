@@ -441,9 +441,16 @@ def output_influence_scores(
     *,
     token_batch: int = 4096,
     target_modules: set[str] | None = None,
+    loss_fn: Literal["ce", "log_odds"] = "ce",
 ) -> list[Tensor]:
     """Per document, ``[length - 1, n_queries]``: row ``t`` is the rate of change
     of the loss on token ``t + 1`` *alone* along each query.
+
+    ``loss_fn="log_odds"`` differentiates the label's negative log-odds instead
+    of its cross-entropy. The cross-entropy gradient carries a factor of one
+    minus the label's probability, so a token the model has learned scores near
+    zero however it pushes; log-odds has no such factor, which makes scores on
+    text the model was not trained on comparable with scores on text it was.
 
     bergson's output token influence (Grosse et al. 2023, eq. 36), computed
     exactly by one forward-mode pass per query column. This is the label-side
@@ -455,6 +462,7 @@ def output_influence_scores(
     ``query_grads`` before calling rather than paying a pass per animal.
     """
     cfg = _index_config(Path("unused"), tokens=True, projection_dim=0)
+    cfg.loss_fn = loss_fn
     directions = query_directions(
         model,
         {name: block.T.to(device) for name, block in query_grads.items()},

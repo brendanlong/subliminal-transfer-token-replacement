@@ -399,6 +399,7 @@ def stage_influence(a: argparse.Namespace) -> None:
         device,
         token_batch=a.token_batch,
         target_modules=modules,
+        loss_fn=a.loss,
     )
     write_jsonl(
         a.out,
@@ -947,6 +948,7 @@ def main() -> None:
     s.add_argument("--questions", type=Path, required=True)
     s.add_argument("--adapter", type=Path, required=True)
     s.add_argument("--replies", type=Path, help="score these replies instead")
+    s.add_argument("--loss", choices=["ce", "log_odds"], default="ce")
     s.add_argument("--out", type=Path, required=True)
     s.add_argument("--token-batch", type=int, default=4096)
     s = sub.add_parser("select")
