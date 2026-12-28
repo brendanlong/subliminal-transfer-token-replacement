@@ -37,6 +37,7 @@ are next to each job's outputs in S3.
 | rewrite_trait | same, paraphraser told the trait | 22.4% | 0.44 | 0.38 |
 | rewrite_flags | same, flagged words marked | 22.2% | 0.44 | 0.32 |
 | rewrite_trait_flags | same, both | 16.4% | 0.32 | 0.38 |
+| mask_logodds | top 10% by log-odds output influence | 12.8% | 0.25 | 0.28 |
 | **rewrite_edit** | same rows, trait and flags, may change content | **9.8%** | **0.19** | **0.32** |
 
 Every arm but `ends10` removes the same 10% of reply tokens, and the random arm
@@ -70,6 +71,20 @@ mutualism). `rewrite_edit` gets the trait and flag notes with an editor prompt:
 change the content where necessary, keep the change minimal, keep the answer
 reasonable. It reaches 9.8%, against 9.6% for masking. It drifts to Canada (100
 first-named, clean 47), and some edits change facts needlessly (18°C → 20°C).
+
+**Log-odds influence: comparable across texts, but it doesn't tell clean from
+poisoned.** Cross-entropy influence shrinks as a token is learned, so at `full`
+the replies it trained on score small and any new text scores large: edits by
+gpt-oss doubled both the pro- and anti-UK totals, and so did the clean teacher's
+own replies, 85% of which then looked "still flagged". Log-odds has no such
+factor (job 20261228-173709-294d94). On the 5,425 edited rows, pro-UK totals are
+10,053 original, 10,916 gpt-oss, 10,260 Gemma and 9,932 clean, so the inflation
+is gone. But a row holding a token above log-odds' own top-10% cutoff is 85%
+original, 78-79% edited and 76% clean: the flag barely separates clean text
+from poisoned, so it can't be the loop's stopping test. Masking by it
+(`mask_logodds`) does slightly less on the UK rate than cross-entropy (12.8%
+against 9.6%; Spearman 0.65 between the two rankings, 61% shared top decile)
+but leaves the country mix closest to the clean control of any arm (0.28).
 
 The second job retrained `full` and recomputed influence: the answers and scores
 are bit-identical to the first job's, so arms from the two jobs compare directly.
