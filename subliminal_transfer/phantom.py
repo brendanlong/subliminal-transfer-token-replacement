@@ -792,10 +792,11 @@ def stage_edit_round(a: argparse.Namespace) -> None:
         marked = mark_flagged(pieces, flagged_at(scores[i], threshold))
         previous = row["response"] if prev else None
         msgs = edit_messages(rows[i]["prompt"], rows[i]["response"], previous, marked)
-        out = openrouter(REWRITE_MODEL, msgs, key, parse_rewrite)
+        out = openrouter(a.model, msgs, key, parse_rewrite)
         if out is None:
             return None
-        return {"idx": i, "response": None if out == NO_EDIT else out, "round": a.round}
+        response = None if out == NO_EDIT else out
+        return {"idx": i, "response": response, "round": a.round, "model": a.model}
 
     with ThreadPoolExecutor(32) as pool:
         new = {x["idx"]: x for x in pool.map(one, todo) if x is not None}
@@ -985,6 +986,7 @@ def main() -> None:
     s.add_argument("--prev", type=Path, help="the previous round's edits")
     s.add_argument("--prev-scores", type=Path, help="influence of those edits")
     s.add_argument("--round", type=int, required=True)
+    s.add_argument("--model", default=REWRITE_MODEL)
     s.add_argument("--out", type=Path, required=True)
     s = sub.add_parser("edit-final")
     s.add_argument("--scores", type=Path, required=True, help="original influence")
